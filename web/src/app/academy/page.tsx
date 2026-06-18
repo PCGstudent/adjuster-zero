@@ -7,6 +7,7 @@
 import { Nav } from "@/components/nav";
 import { ArchitectureDiagram } from "@/components/architecture-diagram";
 import { ChapterRail } from "@/components/academy/chapter-rail";
+import { WorkflowLaunchers } from "@/components/academy/scenario-launcher";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useT } from "@/i18n/provider";
@@ -144,12 +145,6 @@ function Workflows() {
             <div>
               <span className="font-semibold text-foreground">{t("academy.workflows.humanLabel")}: </span>
               <span className="text-muted-foreground">{t(`academy.workflows.${w.id}.human`)}</span>
-            </div>
-            {/* Placeholder slot — a later phase wires a live launcher per scenarioKey. */}
-            <div className="mt-auto pt-2">
-              <span className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 py-1 text-xs text-muted-foreground opacity-70">
-                {t("academy.workflows.runHint")}
-              </span>
             </div>
           </CardContent>
         </Card>
@@ -331,6 +326,7 @@ export default function Academy() {
 
           <ChapterSection id="workflows">
             <Workflows />
+            <WorkflowLaunchers />
           </ChapterSection>
 
           <ChapterSection id="routing">

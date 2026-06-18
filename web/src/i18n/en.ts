@@ -15,6 +15,7 @@ import { domainEn } from "./ns/domain";
 import { flowEn } from "./ns/flow";
 import { inboxEn } from "./ns/inbox";
 import { queueEn } from "./ns/queue";
+import { replayEn } from "./ns/replay";
 import { simulateEn } from "./ns/simulate";
 
 export const en = {
@@ -86,4 +87,5 @@ export const en = {
   domain: domainEn,
   diagram: diagramEn,
   academy: academyEn,
+  replay: replayEn,
 };

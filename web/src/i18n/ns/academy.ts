@@ -192,6 +192,8 @@ export const academyEn = {
     terminalLabel: "Terminal state",
     humanLabel: "Human touch",
     runHint: "Run this scenario — coming soon",
+    launchTitle: "Run a workflow end-to-end, then step through it",
+    launchHint: "Each button injects a synthetic claim and replays its real journey to the outcome.",
     W1: {
       name: "Straight-through processing (auto-pay)",
       trigger:
@@ -544,6 +546,8 @@ export const academyPt: typeof academyEn = {
     terminalLabel: "Estado terminal",
     humanLabel: "Intervenção humana",
     runHint: "Executar este cenário — em breve",
+    launchTitle: "Corre um workflow de ponta a ponta e depois percorre-o",
+    launchHint: "Cada botão injeta um sinistro sintético e reproduz a sua jornada real até ao desfecho.",
     W1: {
       name: "Processamento direto (pagamento automático)",
       trigger:

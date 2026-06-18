@@ -1,0 +1,73 @@
+// Copy for the shared journey-replay experience (the /walkthrough page and the
+// Academy scenario launchers). Codes/dynamic API labels stay verbatim.
+export const replayEn = {
+  heading: "Step-by-step — watch it think",
+  intro:
+    "Pick a claim and walk its life one step at a time. Each step shows its real input, the output it produced, and a plain-language explanation of what happened and why. This is a faithful replay of the claim's own audit trail — no re-running, no smoke and mirrors.",
+  pickerLabel: "Run a claim, then step through it",
+  agentUnreachable: "Agent unreachable — start it on {base}.",
+  running: "Running the claim end-to-end, then assembling its journey…",
+  emptyTip:
+    "Pick a claim above to begin. Tip: try the fraud and lapsed-policy ones — their journeys show the agent refusing to pay, which is the most instructive path.",
+  launcherRun: "Run this scenario",
+  launcherAgain: "Run again",
+  stepCounter: "Step {n} / {total}",
+  inputPrefix: "Input",
+  outputPrefix: "Output",
+  promptSent: "Prompt sent to the LLM",
+  systemInstruction: "System instruction",
+  userMessage: "User message",
+  whatHappened: "What happened & why",
+  prev: "Prev",
+  next: "Next",
+  autoplay: "Auto-play",
+  pause: "Pause",
+  restart: "Restart",
+  navHint: "← / → to navigate",
+  outcome: "Outcome:",
+  ruleLabel: "rule {rule}",
+  fraudLabel: "fraud {score}",
+  openFullClaim: "open full claim →",
+  actor: {
+    orchestrator: "Orchestrator",
+    llm: "LLM (proposes)",
+    tool: "Tool",
+    human: "Human",
+  },
+};
+
+export const replayPt: typeof replayEn = {
+  heading: "Passo a passo — vê-o a pensar",
+  intro:
+    "Escolhe um sinistro e percorre a sua vida um passo de cada vez. Cada passo mostra a sua entrada real, a saída que produziu e uma explicação em linguagem simples do que aconteceu e porquê. É uma reprodução fiel do próprio rasto de auditoria do sinistro — sem re-execução, sem truques.",
+  pickerLabel: "Corre um sinistro e depois percorre-o",
+  agentUnreachable: "Agente inacessível — inicia-o em {base}.",
+  running: "A correr o sinistro de ponta a ponta e a montar a sua jornada…",
+  emptyTip:
+    "Escolhe um sinistro acima para começar. Dica: experimenta o de fraude e o de apólice caducada — as suas jornadas mostram o agente a recusar pagar, que é o caminho mais instrutivo.",
+  launcherRun: "Correr este cenário",
+  launcherAgain: "Correr de novo",
+  stepCounter: "Passo {n} / {total}",
+  inputPrefix: "Entrada",
+  outputPrefix: "Saída",
+  promptSent: "Prompt enviado ao LLM",
+  systemInstruction: "Instrução de sistema",
+  userMessage: "Mensagem do utilizador",
+  whatHappened: "O que aconteceu e porquê",
+  prev: "Anterior",
+  next: "Seguinte",
+  autoplay: "Reprodução automática",
+  pause: "Pausa",
+  restart: "Reiniciar",
+  navHint: "← / → para navegar",
+  outcome: "Desfecho:",
+  ruleLabel: "regra {rule}",
+  fraudLabel: "fraude {score}",
+  openFullClaim: "abrir sinistro completo →",
+  actor: {
+    orchestrator: "Orquestrador",
+    llm: "LLM (propõe)",
+    tool: "Ferramenta",
+    human: "Humano",
+  },
+};

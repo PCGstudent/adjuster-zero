@@ -9,6 +9,7 @@ import { domainPt } from "./ns/domain";
 import { flowPt } from "./ns/flow";
 import { inboxPt } from "./ns/inbox";
 import { queuePt } from "./ns/queue";
+import { replayPt } from "./ns/replay";
 import { simulatePt } from "./ns/simulate";
 
 // Portuguese dictionary. Typed `: Dictionary` so the compiler guarantees it mirrors
@@ -83,4 +84,5 @@ export const pt: Dictionary = {
   domain: domainPt,
   diagram: diagramPt,
   academy: academyPt,
+  replay: replayPt,
 };
