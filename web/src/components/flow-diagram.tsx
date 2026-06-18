@@ -1,28 +1,26 @@
 "use client";
 
 import type { ClaimDetail } from "@/lib/types";
+import { useT } from "@/i18n/provider";
 
 // Fixed lifecycle layout. The agent's spine is deterministic, so the diagram is
 // a known graph; we just light up nodes/edges as the claim's events arrive.
+// Captions are resolved from the `diagram` namespace at render time.
 const PIPE = [
-  { key: "input", x: 16, label: "FNOL message", sub: "your text" },
-  { key: "intake", x: 150, label: "Intake", sub: "normalize" },
-  { key: "extract", x: 250, label: "Extract", sub: "Gemini" },
-  { key: "classify", x: 372, label: "Classify", sub: "Gemini" },
-  { key: "investigate", x: 494, label: "Investigate", sub: "tools · RAG" },
-  { key: "route", x: 642, label: "Router", sub: "rules R-00..99" },
+  { key: "input", x: 16 },
+  { key: "intake", x: 150 },
+  { key: "extract", x: 250 },
+  { key: "classify", x: 372 },
+  { key: "investigate", x: 494 },
+  { key: "route", x: 642 },
 ] as const;
 const PIPE_W: Record<string, number> = {
   input: 120, intake: 86, extract: 108, classify: 108, investigate: 134, route: 116,
 };
 const CY = 200;
 
-const LANES = [
-  { wf: "W1", label: "W1 · STP", term: "CLOSED · paid" },
-  { wf: "W2", label: "W2 · adjudicate", term: "REVIEW → DENIED/SETTLED" },
-  { wf: "W3", label: "W3 · fraud (SIU)", term: "ESCALATED · no payment" },
-  { wf: "W4", label: "W4 · info request", term: "INFO_PENDING" },
-  { wf: "W5", label: "W5 · high-severity", term: "ESCALATED · senior" },
+const LANES: { wf: "W1" | "W2" | "W3" | "W4" | "W5" }[] = [
+  { wf: "W1" }, { wf: "W2" }, { wf: "W3" }, { wf: "W4" }, { wf: "W5" },
 ];
 const LANE_X = 800;
 const LANE_W = 120;
@@ -32,12 +30,7 @@ const laneY = (i: number) => 30 + i * 64; // top of lane box
 const LANE_H = 46;
 const laneCY = (i: number) => laneY(i) + LANE_H / 2;
 
-const INFRA = [
-  { label: "Gemini", sub: "flash-lite / flash" },
-  { label: "Supabase", sub: "events · checkpoints" },
-  { label: "Tool registry", sub: "schema · risk tiers" },
-  { label: "pgvector", sub: "guideline RAG" },
-];
+const INFRA = ["gemini", "supabase", "registry", "pgvector"] as const;
 
 interface Derived {
   reached: Set<string>;
@@ -101,6 +94,7 @@ function Node({
 }
 
 export function FlowDiagram({ detail }: { detail: ClaimDetail | null }) {
+  const t = useT();
   const d = derive(detail);
   const order = ["input", "intake", "extract", "classify", "investigate", "route"];
   const lastPipe = [...order].reverse().find((k) => d.reached.has(k)) ?? null;
@@ -150,7 +144,9 @@ export function FlowDiagram({ detail }: { detail: ClaimDetail | null }) {
 
         {/* pipeline nodes */}
         {PIPE.map((p) => (
-          <Node key={p.key} x={p.x} y={CY} w={PIPE_W[p.key]} label={p.label} sub={p.sub} state={pipeState(p.key)} />
+          <Node key={p.key} x={p.x} y={CY} w={PIPE_W[p.key]}
+            label={t(`diagram.pipe.${p.key}.label`)} sub={t(`diagram.pipe.${p.key}.sub`)}
+            state={pipeState(p.key)} />
         ))}
 
         {/* router rule badge */}
@@ -166,25 +162,25 @@ export function FlowDiagram({ detail }: { detail: ClaimDetail | null }) {
           const laneState: "idle" | "done" | "active" = chosen ? (d.terminalReached || d.state === "REVIEW_PENDING" || d.state === "INFO_PENDING" ? "done" : "active") : "idle";
           return (
             <g key={ln.wf} opacity={chosen || !d.workflow ? 1 : 0.32}>
-              <Node x={LANE_X} y={laneY(i)} w={LANE_W} h={LANE_H} label={ln.label} state={laneState} />
+              <Node x={LANE_X} y={laneY(i)} w={LANE_W} h={LANE_H} label={t(`diagram.lane.${ln.wf}.label`)} state={laneState} />
               <g>
                 <rect x={TERM_X} y={laneY(i)} width={TERM_W} height={LANE_H} rx={8}
                   fill={chosen ? `${termColor(d.state)}22` : "hsl(var(--card))"}
                   stroke={chosen ? termColor(d.state) : "hsl(var(--border))"} strokeWidth={chosen ? 2 : 1} />
                 <text x={TERM_X + TERM_W / 2} y={laneY(i) + 28} textAnchor="middle" fontSize="10.5"
-                  fill={chosen ? termColor(d.state) : "hsl(var(--muted-foreground))"}>{ln.term}</text>
+                  fill={chosen ? termColor(d.state) : "hsl(var(--muted-foreground))"}>{t(`diagram.lane.${ln.wf}.term`)}</text>
               </g>
             </g>
           );
         })}
 
         {/* infra band (what the orchestrator commands) */}
-        <text x={16} y={330} fontSize="10" fill="hsl(var(--muted-foreground))">Orchestrated services (the agent calls these; they never call it):</text>
+        <text x={16} y={330} fontSize="10" fill="hsl(var(--muted-foreground))">{t("diagram.orchestrated")}</text>
         {INFRA.map((s, i) => (
-          <g key={s.label}>
+          <g key={s}>
             <rect x={16 + i * 200} y={336} width={186} height={20} rx={5} fill="hsl(var(--muted) / 0.4)" stroke="hsl(var(--border))" />
             <text x={16 + i * 200 + 8} y={350} fontSize="10.5" fill="hsl(var(--foreground))">
-              {s.label} <tspan fill="hsl(var(--muted-foreground))">· {s.sub}</tspan>
+              {t(`diagram.infra.${s}.label`)} <tspan fill="hsl(var(--muted-foreground))">· {t(`diagram.infra.${s}.sub`)}</tspan>
             </text>
           </g>
         ))}

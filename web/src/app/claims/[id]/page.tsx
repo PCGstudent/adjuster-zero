@@ -10,50 +10,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agent } from "@/lib/agent";
 import { useClaimDetail } from "@/lib/hooks";
 import type { AgentDecision, ClaimDetail, ClaimEvent, ToolCall } from "@/lib/types";
+import { useT } from "@/i18n/provider";
+import type { TFunc } from "@/i18n/types";
+import { eventLabel, skipReason, toolLabel } from "@/i18n/domain";
 
-const EVENT_LABEL: Record<string, string> = {
-  "claim.received": "Claim received",
-  "claim.extracted": "Fields extracted from FNOL",
-  "claim.classified": "Claim classified",
-  "claim.investigated": "Investigation complete",
-  "claim.routed": "Routed to a workflow",
-  "claim.executing": "Executing the plan",
-  "claim.settled": "Settlement booked",
-  "claim.closed": "Claim closed",
-  "claim.parked": "Parked for review",
-  "claim.document_received": "Documents received — re-triaging",
-  "approval.requested": "Approval requested (paused)",
-  "approval.resolved": "Approval resolved",
-  "claim.denied": "Claim denied",
-  "claim.escalated": "Escalated to a human",
-  "control.degraded_mode": "Degraded mode — control unavailable",
-};
-
-const TOOL_LABEL: Record<string, string> = {
-  policy_lookup: "Looked up the policy",
-  coverage_check: "Checked coverage (rules)",
-  repair_cost_estimator: "Estimated repair cost",
-  guideline_search: "Searched the guideline corpus",
-  claim_history: "Pulled claim history",
-  duplicate_claim_check: "Checked for duplicates",
-  fraud_signal_scan: "Ran the fraud screen",
-  weather_event_verify: "Verified the weather event",
-  reserve_set: "Set the financial reserve",
-  payment_execute: "Paid the claim automatically",
-  customer_comm_send: "Sent/drafted a customer letter",
-  document_request_create: "Requested documents",
-  escalate_to_human: "Escalated to a human",
-};
-
-// What the planner could have used but didn't — the cheapest, highest-impact
-// transparency feature (blueprint Part 4). Reason shown when the tool was skipped.
-const SKIP_REASONS: Record<string, string> = {
-  weather_event_verify: "peril is not weather-related",
-  document_request_create: "the claim was already complete",
-  escalate_to_human: "no escalation condition was met",
-  payment_execute: "no settlement was authorized on this path",
-  reserve_set: "no reserve was needed on this path",
-};
+// Tools the planner could have used but didn't — the cheapest, highest-impact
+// transparency feature (blueprint Part 4). Labels + reasons come from the shared
+// `domain` vocabulary via toolLabel()/skipReason().
+const SKIPPABLE_TOOLS = [
+  "weather_event_verify",
+  "document_request_create",
+  "escalate_to_human",
+  "payment_execute",
+  "reserve_set",
+];
 
 const STATES = [
   "RECEIVED", "TRIAGE", "PLANNING", "EXECUTING", "REVIEW_PENDING",
@@ -74,6 +44,7 @@ function reachedStates(events: ClaimEvent[], current: string): Set<string> {
 }
 
 function Json({ value }: { value: unknown }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (value == null) return null;
   return (
@@ -83,7 +54,7 @@ function Json({ value }: { value: unknown }) {
         className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
         <ChevronRight className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
-        details
+        {t("claim.details")}
       </button>
       {open && (
         <pre className="mt-1 overflow-x-auto rounded bg-muted/40 p-2 text-xs">
@@ -96,24 +67,33 @@ function Json({ value }: { value: unknown }) {
 
 type Item = { ts: string; icon: React.ReactNode; title: string; subtitle?: string; json?: unknown };
 
-function buildItems(events: ClaimEvent[], tools: ToolCall[], decisions: AgentDecision[]): Item[] {
+function buildItems(
+  t: TFunc,
+  events: ClaimEvent[],
+  tools: ToolCall[],
+  decisions: AgentDecision[],
+): Item[] {
   const items: Item[] = [];
   for (const e of events) {
     let subtitle: string | undefined;
-    if (e.type === "claim.routed") subtitle = `${e.data.workflow} — rule ${e.data.rule_id}`;
+    if (e.type === "claim.routed")
+      subtitle = t("claim.routedSubtitle", {
+        workflow: String(e.data.workflow),
+        rule: String(e.data.rule_id),
+      });
     if (e.type === "claim.parked") subtitle = String(e.data.reason ?? "");
     items.push({
       ts: e.ts, icon: <CircleDot className="h-4 w-4 text-sky-400" />,
-      title: EVENT_LABEL[e.type] ?? e.type, subtitle,
+      title: eventLabel(t, e.type), subtitle,
       json: Object.keys(e.data).length ? e.data : undefined,
     });
   }
-  for (const t of tools) {
+  for (const tc of tools) {
     items.push({
-      ts: t.ts, icon: <Wrench className="h-4 w-4 text-emerald-400" />,
-      title: TOOL_LABEL[t.tool] ?? t.tool,
-      subtitle: `${t.status}${t.cached ? " (cached)" : ""}${t.latency_ms ? ` · ${t.latency_ms}ms` : ""} · T${t.risk_tier}`,
-      json: { args: t.args, result: t.result, error: t.error_code },
+      ts: tc.ts, icon: <Wrench className="h-4 w-4 text-emerald-400" />,
+      title: toolLabel(t, tc.tool),
+      subtitle: `${tc.status}${tc.cached ? ` (${t("claim.cached")})` : ""}${tc.latency_ms ? ` · ${tc.latency_ms}ms` : ""} · T${tc.risk_tier}`,
+      json: { args: tc.args, result: tc.result, error: tc.error_code },
     });
   }
   for (const d of decisions) {
@@ -121,9 +101,9 @@ function buildItems(events: ClaimEvent[], tools: ToolCall[], decisions: AgentDec
       ? <GitBranch className="h-4 w-4 text-amber-400" />
       : <Brain className="h-4 w-4 text-violet-400" />;
     const subtitle = d.decision_type === "route"
-      ? `rule ${d.rule_id}`
+      ? t("claim.ruleLabel", { rule: String(d.rule_id) })
       : `${d.model ?? ""}${d.confidence != null ? ` · conf ${d.confidence}` : ""}`;
-    items.push({ ts: d.ts, icon, title: `Decision: ${d.decision_type}`, subtitle, json: d.output });
+    items.push({ ts: d.ts, icon, title: `${t("claim.decisionPrefix")} ${d.decision_type}`, subtitle, json: d.output });
   }
   return items.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
 }
@@ -131,6 +111,7 @@ function buildItems(events: ClaimEvent[], tools: ToolCall[], decisions: AgentDec
 type Expl = { summary: string; steps: { label: string; detail: string }[]; citations: string[] };
 
 export default function ClaimPage() {
+  const t = useT();
   const params = useParams<{ id: string }>();
   const detail = useClaimDetail(params.id);
   const [expl, setExpl] = useState<Expl | null>(null);
@@ -149,23 +130,23 @@ export default function ClaimPage() {
     return (
       <main className="mx-auto max-w-5xl px-6 py-10">
         <Link href="/" className="flex items-center gap-1 text-sm text-primary">
-          <ArrowLeft className="h-4 w-4" /> Queue
+          <ArrowLeft className="h-4 w-4" /> {t("claim.queueLink")}
         </Link>
-        <p className="mt-8 text-muted-foreground">Loading claim {params.id}…</p>
+        <p className="mt-8 text-muted-foreground">{t("claim.loading", { id: params.id })}</p>
       </main>
     );
   }
 
   const { claim } = detail;
-  const items = buildItems(detail.events, detail.tool_calls, detail.decisions);
+  const items = buildItems(t, detail.events, detail.tool_calls, detail.decisions);
   const reached = reachedStates(detail.events, claim.state);
-  const calledTools = new Set(detail.tool_calls.map((t) => t.tool));
-  const skipped = Object.keys(SKIP_REASONS).filter((t) => !calledTools.has(t));
+  const calledTools = new Set(detail.tool_calls.map((tc) => tc.tool));
+  const skipped = SKIPPABLE_TOOLS.filter((tool) => !calledTools.has(tool));
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
       <Link href="/" className="flex items-center gap-1 text-sm text-primary">
-        <ArrowLeft className="h-4 w-4" /> Queue
+        <ArrowLeft className="h-4 w-4" /> {t("claim.queueLink")}
       </Link>
 
       <header className="my-4 flex flex-wrap items-center gap-3">
@@ -173,19 +154,23 @@ export default function ClaimPage() {
         <Badge tone={claim.state}>{claim.state}</Badge>
         {claim.workflow && <Badge>{claim.workflow}</Badge>}
         <span className="text-sm text-muted-foreground">
-          {claim.line ?? "—"}/{claim.peril ?? "—"} · conf {claim.confidence ?? "—"} · fraud{" "}
-          {claim.fraud_score ?? "—"}
+          {t("claim.metaLine", {
+            line: claim.line ?? "—",
+            peril: claim.peril ?? "—",
+            confidence: claim.confidence ?? "—",
+            fraud: claim.fraud_score ?? "—",
+          })}
         </span>
         {claim.state === "INFO_PENDING" && (
           <Button size="sm" variant="outline"
             onClick={() => agent.submitDocuments(claim.id, {
               policy_number: "POL-90013", loss_date: "2026-06-05", loss_location: "Main St" })}>
-            Simulate document upload
+            {t("claim.simulateUpload")}
           </Button>
         )}
         <Button size="sm" onClick={explain} disabled={explBusy}>
           {explBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-          Explain why
+          {t("claim.explainWhy")}
         </Button>
       </header>
 
@@ -193,7 +178,7 @@ export default function ClaimPage() {
         <Card className="mb-6 border-primary/40">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Brain className="h-4 w-4 text-violet-400" /> Why this happened — explained by the agent
+              <Brain className="h-4 w-4 text-violet-400" /> {t("claim.explainTitle")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
@@ -212,7 +197,7 @@ export default function ClaimPage() {
                 ))}
               </div>
             )}
-            <p className="text-xs text-muted-foreground">Grounded only in this claim&apos;s own audit trail.</p>
+            <p className="text-xs text-muted-foreground">{t("claim.grounded")}</p>
           </CardContent>
         </Card>
       )}
@@ -220,7 +205,7 @@ export default function ClaimPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_200px]">
         <div className="space-y-6">
           <Card>
-            <CardHeader><CardTitle>Execution timeline</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{t("claim.timeline")}</CardTitle></CardHeader>
             <CardContent>
               <ol className="space-y-3">
                 {items.map((it, i) => (
@@ -238,20 +223,20 @@ export default function ClaimPage() {
                     </div>
                   </li>
                 ))}
-                {items.length === 0 && <p className="text-sm text-muted-foreground">Waiting for the agent…</p>}
+                {items.length === 0 && <p className="text-sm text-muted-foreground">{t("claim.waiting")}</p>}
               </ol>
             </CardContent>
           </Card>
 
           <DecisionLog decisions={detail.decisions} />
           <Card>
-            <CardHeader><CardTitle>Chose NOT to</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{t("claim.choseNotTo")}</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
-              {skipped.length === 0 && <p className="text-muted-foreground">All eligible tools were used.</p>}
-              {skipped.map((t) => (
-                <div key={t} className="flex justify-between border-b border-border/30 py-1 last:border-0">
-                  <span className="text-muted-foreground line-through">{TOOL_LABEL[t] ?? t}</span>
-                  <span className="text-xs text-muted-foreground">{SKIP_REASONS[t]}</span>
+              {skipped.length === 0 && <p className="text-muted-foreground">{t("claim.allToolsUsed")}</p>}
+              {skipped.map((tool) => (
+                <div key={tool} className="flex justify-between border-b border-border/30 py-1 last:border-0">
+                  <span className="text-muted-foreground line-through">{toolLabel(t, tool)}</span>
+                  <span className="text-xs text-muted-foreground">{skipReason(t, tool)}</span>
                 </div>
               ))}
             </CardContent>
@@ -260,17 +245,17 @@ export default function ClaimPage() {
 
         <aside className="space-y-4">
           <Card>
-            <CardHeader><CardTitle>Facts</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{t("claim.facts")}</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
-              <Fact label="Policy" value={claim.policy_id} />
-              <Fact label="Claimant" value={claim.claimant_id} />
-              <Fact label="Estimate" value={claim.amount_est != null ? `$${claim.amount_est}` : null} />
-              <Fact label="Reserve" value={claim.reserve != null ? `$${claim.reserve}` : null} />
-              <Fact label="Paid" value={claim.paid != null ? `$${claim.paid}` : null} />
+              <Fact label={t("claim.factPolicy")} value={claim.policy_id} />
+              <Fact label={t("claim.factClaimant")} value={claim.claimant_id} />
+              <Fact label={t("claim.factEstimate")} value={claim.amount_est != null ? `$${claim.amount_est}` : null} />
+              <Fact label={t("claim.factReserve")} value={claim.reserve != null ? `$${claim.reserve}` : null} />
+              <Fact label={t("claim.factPaid")} value={claim.paid != null ? `$${claim.paid}` : null} />
             </CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>State machine</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{t("claim.stateMachine")}</CardTitle></CardHeader>
             <CardContent className="space-y-0.5 text-xs">
               {STATES.map((s) => {
                 const here = s === claim.state;
@@ -290,11 +275,12 @@ export default function ClaimPage() {
 }
 
 function DecisionLog({ decisions }: { decisions: ClaimDetail["decisions"] }) {
+  const t = useT();
   return (
     <Card>
-      <CardHeader><CardTitle>Decision log</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{t("claim.decisionLog")}</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {decisions.length === 0 && <p className="text-muted-foreground">No decisions recorded yet.</p>}
+        {decisions.length === 0 && <p className="text-muted-foreground">{t("claim.noDecisions")}</p>}
         {decisions.map((d) => (
           <div key={d.id} className="border-b border-border/30 pb-2 last:border-0">
             <div className="flex items-center justify-between">
@@ -307,7 +293,7 @@ function DecisionLog({ decisions }: { decisions: ClaimDetail["decisions"] }) {
             </div>
             {Array.isArray(d.alternatives) && d.alternatives.length > 0 && (
               <div className="mt-1 text-xs text-muted-foreground">
-                alternatives:{" "}
+                {t("claim.alternatives")}{" "}
                 {d.alternatives.map((a, i) => (
                   <span key={i} className="mr-2">
                     {(a as { label?: string; workflow?: string }).label ??

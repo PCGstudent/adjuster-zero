@@ -10,19 +10,22 @@ import { Nav } from "@/components/nav";
 import { agent } from "@/lib/agent";
 import { useClaims } from "@/lib/hooks";
 import type { Scenario } from "@/lib/types";
+import { useT } from "@/i18n/provider";
 
 function fmtMoney(n: number | null): string {
   return n == null ? "—" : `$${n.toLocaleString()}`;
 }
 
-// Guided tour narration — names the concept as each scenario runs.
-const TOUR: { key: string; note: string }[] = [
-  { key: "clean_glass", note: "Clean glass claim — watch rule R-03 fire and the agent auto-pay in seconds." },
-  { key: "lapsed_policy", note: "Lapsed policy — the agent refuses, cites the clause, and still asks a human (durable interrupt)." },
-  { key: "fraud_suspect", note: "Fraud suspect — score > 0.70, routed to SIU; from W3 no payment is reachable, by construction." },
+// Guided tour narration — names the concept as each scenario runs. Each note is
+// resolved at render via t("queue.tour.<key>") for the active language.
+const TOUR: { key: "clean_glass" | "lapsed_policy" | "fraud_suspect" }[] = [
+  { key: "clean_glass" },
+  { key: "lapsed_policy" },
+  { key: "fraud_suspect" },
 ];
 
 export default function Queue() {
+  const t = useT();
   const { claims, refresh } = useClaims();
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,7 +61,7 @@ export default function Queue() {
 
   async function runTour() {
     for (const step of TOUR) {
-      setTour(step.note);
+      setTour(t(`queue.tour.${step.key}`));
       await agent.inject(step.key).catch(() => {});
       refresh();
       await new Promise((r) => setTimeout(r, 4000));
@@ -72,21 +75,21 @@ export default function Queue() {
       <Nav />
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Watch the agent decide, live. Inject a claim or run the guided demo.
+          {t("queue.intro")}
         </p>
         <div className="flex items-center gap-3">
           {inFlight > 0 && (
             <span className="rounded-full bg-amber-500/15 px-2 py-1 text-xs text-amber-300">
-              {inFlight} in flight (admission control)
+              {t("queue.inFlight", { n: inFlight })}
             </span>
           )}
           <Button variant="outline" onClick={storm} disabled={storming}>
             {storming ? <Loader2 className="h-4 w-4 animate-spin" /> : <CloudLightning className="h-4 w-4" />}
-            Storm (25)
+            {t("queue.storm")}
           </Button>
           <Button onClick={runTour} disabled={!!tour}>
             {tour ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            Watch the guided demo
+            {t("queue.watchDemo")}
           </Button>
         </div>
       </header>
@@ -99,7 +102,7 @@ export default function Queue() {
 
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Inject a synthetic claim
+          {t("queue.injectHeading")}
         </h2>
         <div className="flex flex-wrap gap-3">
           {scenarios.map((s) => (
@@ -109,26 +112,26 @@ export default function Queue() {
             </Button>
           ))}
           {scenarios.length === 0 && (
-            <p className="text-sm text-muted-foreground">Agent unreachable — start it on {agent.base}.</p>
+            <p className="text-sm text-muted-foreground">{t("queue.agentUnreachable", { base: agent.base })}</p>
           )}
         </div>
       </section>
 
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Claims queue ({claims.length})
+          {t("queue.queueHeading", { n: claims.length })}
         </h2>
         <Card className="overflow-hidden">
           <table className="w-full text-sm">
             <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 font-medium">Claim</th>
-                <th className="px-4 py-2 font-medium">State</th>
-                <th className="px-4 py-2 font-medium">Workflow</th>
-                <th className="px-4 py-2 font-medium">Peril</th>
-                <th className="px-4 py-2 font-medium">Amount</th>
-                <th className="px-4 py-2 font-medium">Conf.</th>
-                <th className="px-4 py-2 font-medium">Paid</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.claim")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.state")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.workflow")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.peril")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.amount")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.confidence")}</th>
+                <th className="px-4 py-2 font-medium">{t("queue.table.paid")}</th>
               </tr>
             </thead>
             <tbody>
@@ -146,7 +149,7 @@ export default function Queue() {
                 </tr>
               ))}
               {claims.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">No claims yet — inject one above.</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">{t("queue.empty")}</td></tr>
               )}
             </tbody>
           </table>

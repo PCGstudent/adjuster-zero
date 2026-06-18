@@ -1,4 +1,14 @@
 import type { Dictionary } from "./types";
+import { analyticsPt } from "./ns/analytics";
+import { claimPt } from "./ns/claim";
+import { consolePt } from "./ns/console";
+import { contactPt } from "./ns/contact";
+import { diagramPt } from "./ns/diagram";
+import { domainPt } from "./ns/domain";
+import { flowPt } from "./ns/flow";
+import { inboxPt } from "./ns/inbox";
+import { queuePt } from "./ns/queue";
+import { simulatePt } from "./ns/simulate";
 
 // Portuguese dictionary. Typed `: Dictionary` so the compiler guarantees it mirrors
 // every key in en.ts — a missing or misspelled key fails `tsc --noEmit`, which is the
@@ -61,4 +71,14 @@ export const pt: Dictionary = {
     ctaSubtitle: "O formulário de contacto abaixo é ele próprio um agente. Inspeciona as suas decisões.",
     ctaTalk: "Fala comigo",
   },
+  flow: flowPt,
+  queue: queuePt,
+  inbox: inboxPt,
+  console: consolePt,
+  analytics: analyticsPt,
+  simulate: simulatePt,
+  contact: contactPt,
+  claim: claimPt,
+  domain: domainPt,
+  diagram: diagramPt,
 };

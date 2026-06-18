@@ -10,9 +10,12 @@ import { Nav } from "@/components/nav";
 import { FlowDiagram } from "@/components/flow-diagram";
 import { agent } from "@/lib/agent";
 import { useClaimDetail } from "@/lib/hooks";
+import { useT } from "@/i18n/provider";
 
+// `labelKey` resolves to the human-facing preset label via t(flow.presets.*.label).
+// `fnol` stays real English claim narrative — it is sent verbatim to the agent.
 interface Preset {
-  name: string;
+  labelKey: "glass" | "lapsed" | "missing" | "fraud";
   fnol: string;
   policy?: string;
   claimant?: string;
@@ -22,24 +25,24 @@ interface Preset {
 
 const PRESETS: Preset[] = [
   {
-    name: "Clean glass (→ W1)",
+    labelKey: "glass",
     fnol: "A rock hit my windshield on I-80 near Sacramento yesterday and cracked the glass. No other damage, nobody hurt. My policy number is POL-88341.",
     policy: "POL-88341", claimant: "CLMT-001",
     date: "2026-06-08", location: "I-80 near Sacramento, CA",
   },
   {
-    name: "Lapsed policy (→ W2 deny)",
+    labelKey: "lapsed",
     fnol: "A rock cracked my windshield two days ago. Nobody was hurt. Policy POL-77120. Please process my glass claim.",
     policy: "POL-77120", claimant: "CLMT-002",
     date: "2026-06-10", location: "US-50, Placerville, CA",
   },
   {
-    name: "Missing info (→ W4)",
+    labelKey: "missing",
     fnol: "Hi, I had an accident and my car is damaged. I want to file a claim. Let me know what you need.",
     claimant: "CLMT-003",
   },
   {
-    name: "Fraud suspect (→ W3)",
+    labelKey: "fraud",
     fnol: "My car was broken into overnight in the driveway and my laptop bag and tools were stolen from the trunk. Policy POL-55200. Open a theft claim.",
     policy: "POL-55200", claimant: "CLMT-004",
     date: "2026-06-11", location: "Driveway, Oakland, CA",
@@ -47,6 +50,7 @@ const PRESETS: Preset[] = [
 ];
 
 export default function Flow() {
+  const t = useT();
   const [fnol, setFnol] = useState(PRESETS[0].fnol);
   const [policy, setPolicy] = useState(PRESETS[0].policy ?? "");
   const [claimant, setClaimant] = useState(PRESETS[0].claimant ?? "");
@@ -76,10 +80,10 @@ export default function Flow() {
         policy_number: policy || undefined, claimant_id: claimant || undefined,
         loss_date: lossDate || undefined, loss_location: lossLocation || undefined,
       });
-      setVisionDesc(`👁️ The agent saw: “${r.description}” (peril: ${r.peril})`);
+      setVisionDesc(t("flow.visionSaw", { description: r.description, peril: r.peril }));
       setClaimId(r.claim_id);
     } catch {
-      setVisionDesc("Vision intake failed (needs the live agent with a Gemini key).");
+      setVisionDesc(t("flow.visionFailed"));
     } finally {
       setVisionBusy(false);
       e.target.value = "";
@@ -117,11 +121,9 @@ export default function Flow() {
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
       <Nav />
-      <h1 className="text-2xl font-bold">Live flow</h1>
-      <p className="mb-5 text-sm text-muted-foreground">
-        Edit the First Notice of Loss, hit <strong>Go</strong>, and watch the agent route it across
-        the architecture in real time. The LLM proposes; the deterministic spine disposes.
-      </p>
+      <h1 className="text-2xl font-bold">{t("flow.title")}</h1>
+      <p className="mb-5 text-sm text-muted-foreground"
+        dangerouslySetInnerHTML={{ __html: t("flow.intro") }} />
 
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         {/* input */}
@@ -129,48 +131,47 @@ export default function Flow() {
           <CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap gap-2">
               {PRESETS.map((p) => (
-                <button key={p.name} onClick={() => applyPreset(p)}
+                <button key={p.labelKey} onClick={() => applyPreset(p)}
                   className="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
-                  {p.name}
+                  {t(`flow.presets.${p.labelKey}.label`)}
                 </button>
               ))}
             </div>
             <textarea value={fnol} onChange={(e) => setFnol(e.target.value)} rows={6}
               className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
-              placeholder="Describe the loss…" />
+              placeholder={t("flow.fnolPlaceholder")} />
             <div className="flex gap-2">
-              <input value={policy} onChange={(e) => setPolicy(e.target.value)} placeholder="policy # (optional)"
+              <input value={policy} onChange={(e) => setPolicy(e.target.value)} placeholder={t("flow.policyPlaceholder")}
                 className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs" />
-              <input value={claimant} onChange={(e) => setClaimant(e.target.value)} placeholder="claimant id (optional)"
+              <input value={claimant} onChange={(e) => setClaimant(e.target.value)} placeholder={t("flow.claimantPlaceholder")}
                 className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs" />
             </div>
             <div className="flex gap-2">
               <input value={lossDate} onChange={(e) => setLossDate(e.target.value)} type="date"
                 className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs text-muted-foreground"
-                title="Date of loss — a photo can't carry this; supply it so the claim is complete" />
-              <input value={lossLocation} onChange={(e) => setLossLocation(e.target.value)} placeholder="loss location"
+                title={t("flow.lossDateTitle")} />
+              <input value={lossLocation} onChange={(e) => setLossLocation(e.target.value)} placeholder={t("flow.lossLocationPlaceholder")}
                 className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs"
-                title="Where the loss happened — completes a photo-only claim" />
+                title={t("flow.lossLocationTitle")} />
             </div>
             <Button onClick={go} disabled={busy || !fnol.trim()} className="w-full">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Go
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} {t("flow.go")}
             </Button>
 
             <div className="rounded border border-dashed border-border p-3">
               <label className="flex cursor-pointer items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground">
                 {visionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
-                or drop a photo of the damage — the agent will <em className="mx-1">see</em> it
+                <span dangerouslySetInnerHTML={{ __html: t("flow.photoLabel") }} />
                 <input type="file" accept="image/*" className="hidden" onChange={onPhoto} disabled={visionBusy} />
               </label>
               <p className="mt-1 text-center text-[11px] text-muted-foreground">
-                Set the date &amp; location above first — a photo shows the damage but not when or where.
+                {t("flow.photoHint")}
               </p>
               {visionDesc && <p className="mt-2 text-xs text-primary">{visionDesc}</p>}
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Tip: a valid policy (POL-88341 / POL-77120 / POL-55200 / POL-90013) lets coverage
-              resolve; omit it and watch it route to the information-request loop.
+              {t("flow.tip")}
             </p>
           </CardContent>
         </Card>
@@ -183,11 +184,11 @@ export default function Flow() {
                 <Link href={`/claims/${claim.id}`} className="font-mono text-sm text-primary hover:underline">{claim.id}</Link>
                 <Badge tone={claim.state}>{claim.state}</Badge>
                 {claim.workflow && <Badge>{claim.workflow}</Badge>}
-                {claim.fraud_score != null && <span className="text-xs text-muted-foreground">fraud {claim.fraud_score}</span>}
-                {claim.amount_est != null && <span className="text-xs text-muted-foreground">est ${claim.amount_est}</span>}
+                {claim.fraud_score != null && <span className="text-xs text-muted-foreground">{t("flow.fraudLabel", { score: claim.fraud_score })}</span>}
+                {claim.amount_est != null && <span className="text-xs text-muted-foreground">{t("flow.estLabel", { amount: claim.amount_est })}</span>}
               </>
             ) : (
-              <span className="text-sm text-muted-foreground">{busy ? "Injecting…" : "Edit the FNOL and press Go."}</span>
+              <span className="text-sm text-muted-foreground">{busy ? t("flow.injecting") : t("flow.editPrompt")}</span>
             )}
           </div>
           <FlowDiagram detail={claimId ? detail : null} />
@@ -199,7 +200,7 @@ export default function Flow() {
         <Card className="mt-6">
           <CardContent className="p-0">
             <div className="border-b border-border px-4 py-2 text-xs font-semibold uppercase text-muted-foreground">
-              Information flow ({events.length} events)
+              {t("flow.infoFlow", { count: events.length })}
             </div>
             <ul className="max-h-64 divide-y divide-border/40 overflow-y-auto font-mono text-xs">
               {[...events].reverse().map((e) => (

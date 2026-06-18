@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Nav } from "@/components/nav";
 import { agent } from "@/lib/agent";
 import { useAnalytics } from "@/lib/hooks";
+import { useT } from "@/i18n/provider";
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
@@ -23,19 +24,25 @@ function pct(n: unknown): string {
 }
 
 export default function Analytics() {
+  const t = useT();
   const a = useAnalytics();
   const [evalMsg, setEvalMsg] = useState<string | null>(null);
   const [evalBusy, setEvalBusy] = useState(false);
 
   async function runEvals() {
     setEvalBusy(true);
-    setEvalMsg("Running 50 golden claims…");
+    setEvalMsg(t("analytics.evals.running"));
     try {
       const r = (await agent.runEvals()) as Record<string, unknown>;
       setEvalMsg(
         r.refused
-          ? `Refused: ${r.reason}`
-          : `Route accuracy ${pct(r.route_accuracy)} · terminal ${pct(r.terminal_accuracy)} over ${r.total} claims (${r.model}).`,
+          ? t("analytics.evals.refused", { reason: String(r.reason) })
+          : t("analytics.evals.result", {
+              route: pct(r.route_accuracy),
+              terminal: pct(r.terminal_accuracy),
+              total: String(r.total),
+              model: String(r.model),
+            }),
       );
     } finally {
       setEvalBusy(false);
@@ -52,22 +59,22 @@ export default function Analytics() {
     <main className="mx-auto max-w-5xl px-6 py-8">
       <Nav />
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Analytics</h1>
-        <Button onClick={runEvals} disabled={evalBusy} variant="outline">Run evals</Button>
+        <h1 className="text-2xl font-bold">{t("analytics.title")}</h1>
+        <Button onClick={runEvals} disabled={evalBusy} variant="outline">{t("analytics.runEvals")}</Button>
       </div>
       {evalMsg && <p className="mb-4 text-sm text-primary">{evalMsg}</p>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Tile label="STP rate" value={pct(kpis.stp_rate)} />
-        <Tile label="Override rate" value={pct(kpis.override_rate)} />
-        <Tile label="Cost / claim" value={`$${kpis.cost_per_claim_usd ?? 0}`} />
-        <Tile label="Schema-violation rate" value={pct(kpis.schema_violation_rate)} />
-        <Tile label="Tokens today" value={String(kpis.tokens_today ?? 0)} />
+        <Tile label={t("analytics.kpi.stpRate")} value={pct(kpis.stp_rate)} />
+        <Tile label={t("analytics.kpi.overrideRate")} value={pct(kpis.override_rate)} />
+        <Tile label={t("analytics.kpi.costPerClaim")} value={`$${kpis.cost_per_claim_usd ?? 0}`} />
+        <Tile label={t("analytics.kpi.schemaViolationRate")} value={pct(kpis.schema_violation_rate)} />
+        <Tile label={t("analytics.kpi.tokensToday")} value={String(kpis.tokens_today ?? 0)} />
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle>Funnel</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t("analytics.funnel.title")}</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
             {Object.entries(funnel).map(([k, v]) => (
               <div key={k} className="flex justify-between border-b border-border/30 py-1 last:border-0">
@@ -78,14 +85,14 @@ export default function Analytics() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Confidence calibration</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t("analytics.calibration.title")}</CardTitle></CardHeader>
           <CardContent className="text-sm">
-            {calibration.length === 0 && <p className="text-muted-foreground">Resolve approvals to populate (predicted vs. human agreement).</p>}
+            {calibration.length === 0 && <p className="text-muted-foreground">{t("analytics.calibration.empty")}</p>}
             {calibration.map((b) => (
               <div key={b.bucket} className="mb-1">
                 <div className="flex justify-between text-xs">
-                  <span>{b.bucket} (n={b.n})</span>
-                  <span>pred {b.predicted} · agree {b.agreement}</span>
+                  <span>{t("analytics.calibration.bucket", { bucket: b.bucket, n: b.n })}</span>
+                  <span>{t("analytics.calibration.summary", { predicted: b.predicted, agreement: b.agreement })}</span>
                 </div>
                 <div className="h-2 w-full rounded bg-muted">
                   <div className="h-2 rounded bg-primary" style={{ width: `${b.agreement * 100}%` }} />
@@ -96,26 +103,26 @@ export default function Analytics() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>RPD budget meter (today)</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t("analytics.rpd.title")}</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
-            {rpd.length === 0 && <p className="text-muted-foreground">No LLM calls recorded today.</p>}
+            {rpd.length === 0 && <p className="text-muted-foreground">{t("analytics.rpd.empty")}</p>}
             {rpd.map((u) => (
               <div key={u.model} className="flex justify-between border-b border-border/30 py-1 last:border-0">
                 <span className="text-muted-foreground">{u.model}</span>
-                <span className="font-mono">{u.requests} req · {u.tokens_in + u.tokens_out} tok</span>
+                <span className="font-mono">{t("analytics.rpd.usage", { requests: u.requests, tokens: u.tokens_in + u.tokens_out })}</span>
               </div>
             ))}
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Per-tool failure rate</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t("analytics.toolFailures.title")}</CardTitle></CardHeader>
           <CardContent className="text-sm">
-            {toolFailures.length === 0 && <p className="text-muted-foreground">No tool calls yet.</p>}
-            {toolFailures.map((t) => (
-              <div key={t.tool} className="flex justify-between border-b border-border/30 py-1 last:border-0">
-                <span className="text-muted-foreground">{t.tool}</span>
-                <span className="font-mono">{t.errors}/{t.total} ({pct(t.failure_rate)})</span>
+            {toolFailures.length === 0 && <p className="text-muted-foreground">{t("analytics.toolFailures.empty")}</p>}
+            {toolFailures.map((tf) => (
+              <div key={tf.tool} className="flex justify-between border-b border-border/30 py-1 last:border-0">
+                <span className="text-muted-foreground">{tf.tool}</span>
+                <span className="font-mono">{t("analytics.toolFailures.ratio", { errors: tf.errors, total: tf.total, rate: pct(tf.failure_rate) })}</span>
               </div>
             ))}
           </CardContent>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Nav } from "@/components/nav";
 import { agent } from "@/lib/agent";
+import { useT } from "@/i18n/provider";
 
 interface Result {
   qualified: boolean;
@@ -15,6 +16,7 @@ interface Result {
 }
 
 export default function Contact() {
+  const t = useT();
   const [form, setForm] = useState({ name: "", email: "", message: "", process: "" });
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,29 +36,28 @@ export default function Contact() {
   return (
     <main className="mx-auto max-w-3xl px-6 py-8">
       <Nav />
-      <h1 className="text-2xl font-bold">Talk to me</h1>
+      <h1 className="text-2xl font-bold">{t("contact.title")}</h1>
       <p className="mb-6 mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-        <Bot className="h-4 w-4" /> Yes — this contact form is also an agent. Submit it and inspect
-        its decisions below.
+        <Bot className="h-4 w-4" /> {t("contact.intro")}
       </p>
 
       <Card>
         <CardContent className="space-y-3 p-4">
           <input className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
-            placeholder="Your name" value={form.name} onChange={set("name")} />
+            placeholder={t("contact.form.namePlaceholder")} value={form.name} onChange={set("name")} />
           <input className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
-            placeholder="Email" value={form.email} onChange={set("email")} />
+            placeholder={t("contact.form.emailPlaceholder")} value={form.email} onChange={set("email")} />
           <input className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
-            placeholder="Which process? (claims / invoices / leads / tickets)" value={form.process} onChange={set("process")} />
+            placeholder={t("contact.form.processPlaceholder")} value={form.process} onChange={set("process")} />
           <textarea className="h-24 w-full rounded border border-border bg-background px-3 py-2 text-sm"
-            placeholder="What would you like to automate?" value={form.message} onChange={set("message")} />
-          <Button onClick={submit} disabled={busy}>{busy ? "Thinking…" : "Send"}</Button>
+            placeholder={t("contact.form.messagePlaceholder")} value={form.message} onChange={set("message")} />
+          <Button onClick={submit} disabled={busy}>{busy ? t("contact.form.thinking") : t("contact.form.send")}</Button>
         </CardContent>
       </Card>
 
       {result && (
         <Card className="mt-6">
-          <CardHeader><CardTitle>The contact agent&apos;s decisions</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t("contact.decisions.title")}</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
             <ol className="space-y-1">
               {result.decisions.map((d, i) => (
@@ -67,10 +68,10 @@ export default function Contact() {
               ))}
             </ol>
             {result.clarifying_question && (
-              <p className="text-amber-300">Clarifying question: {result.clarifying_question}</p>
+              <p className="text-amber-300">{t("contact.decisions.clarifying")} {result.clarifying_question}</p>
             )}
             <div>
-              <div className="mb-1 text-xs uppercase text-muted-foreground">Drafted email to the owner</div>
+              <div className="mb-1 text-xs uppercase text-muted-foreground">{t("contact.decisions.draftedEmail")}</div>
               <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-muted/40 p-3 text-xs">{result.email_draft}</pre>
             </div>
           </CardContent>

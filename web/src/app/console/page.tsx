@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Nav } from "@/components/nav";
 import { useGlobalEvents } from "@/lib/hooks";
+import { useT } from "@/i18n/provider";
 
 const TYPE_COLOR: Record<string, string> = {
   "claim.received": "text-slate-300",
@@ -20,12 +21,13 @@ const TYPE_COLOR: Record<string, string> = {
 
 export default function Console() {
   const events = useGlobalEvents();
+  const t = useT();
   return (
     <main className="mx-auto max-w-4xl px-6 py-8">
       <Nav />
-      <h1 className="mb-1 text-2xl font-bold">Agent console</h1>
+      <h1 className="mb-1 text-2xl font-bold">{t("console.title")}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
-        Live event stream across all claims (mission control). {events.length} recent events.
+        {t("console.subtitle", { count: events.length })}
       </p>
       <Card>
         <CardContent className="p-0">
@@ -45,7 +47,7 @@ export default function Console() {
               </li>
             ))}
             {events.length === 0 && (
-              <li className="px-4 py-8 text-center text-muted-foreground">No events yet.</li>
+              <li className="px-4 py-8 text-center text-muted-foreground">{t("console.empty")}</li>
             )}
           </ul>
         </CardContent>

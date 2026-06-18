@@ -4,6 +4,18 @@
 // while the compiler still enforces that it has exactly the same keys.
 // Structure: namespaced by page/section. Leaves are strings only (no arrays) so the
 // dotted-key lookup stays simple and fully typed. Lists are modelled as keyed objects.
+// Per-page namespaces live in ./ns/* fragments and are composed in here.
+import { analyticsEn } from "./ns/analytics";
+import { claimEn } from "./ns/claim";
+import { consoleEn } from "./ns/console";
+import { contactEn } from "./ns/contact";
+import { diagramEn } from "./ns/diagram";
+import { domainEn } from "./ns/domain";
+import { flowEn } from "./ns/flow";
+import { inboxEn } from "./ns/inbox";
+import { queueEn } from "./ns/queue";
+import { simulateEn } from "./ns/simulate";
+
 export const en = {
   common: {
     synthetic: "100% synthetic data",
@@ -62,4 +74,14 @@ export const en = {
     ctaSubtitle: "The contact form below is itself an agent. Inspect its decisions.",
     ctaTalk: "Talk to me",
   },
+  flow: flowEn,
+  queue: queueEn,
+  inbox: inboxEn,
+  console: consoleEn,
+  analytics: analyticsEn,
+  simulate: simulateEn,
+  contact: contactEn,
+  claim: claimEn,
+  domain: domainEn,
+  diagram: diagramEn,
 };
