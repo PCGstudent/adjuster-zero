@@ -5,6 +5,7 @@
 // Structure: namespaced by page/section. Leaves are strings only (no arrays) so the
 // dotted-key lookup stays simple and fully typed. Lists are modelled as keyed objects.
 // Per-page namespaces live in ./ns/* fragments and are composed in here.
+import { academyEn } from "./ns/academy";
 import { analyticsEn } from "./ns/analytics";
 import { claimEn } from "./ns/claim";
 import { consoleEn } from "./ns/console";
@@ -84,4 +85,5 @@ export const en = {
   claim: claimEn,
   domain: domainEn,
   diagram: diagramEn,
+  academy: academyEn,
 };

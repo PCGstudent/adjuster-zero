@@ -1,4 +1,5 @@
 import type { Dictionary } from "./types";
+import { academyPt } from "./ns/academy";
 import { analyticsPt } from "./ns/analytics";
 import { claimPt } from "./ns/claim";
 import { consolePt } from "./ns/console";
@@ -81,4 +82,5 @@ export const pt: Dictionary = {
   claim: claimPt,
   domain: domainPt,
   diagram: diagramPt,
+  academy: academyPt,
 };
