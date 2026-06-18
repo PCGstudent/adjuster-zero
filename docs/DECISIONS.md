@@ -439,3 +439,40 @@ Format: ADR-NNN, date, context, decision, consequences.
   `prompt = NULL` — correct: it sends no prompt. Offline/fake clients leave it null.
 - **Verified:** 82 tests green (`test_journey` asserts LLM steps expose the prompt and
   tool/rule steps don't); migration applied to live `agent_decisions`.
+
+### ADR-034 — Bilingual (EN/PT) dashboard + a guided "Academy" learning hub
+- **Date:** 2026-06-19
+- **Decision:** Make the whole web showroom bilingual (English default, Portuguese
+  toggle) and add a single `/academy` hub that teaches the full claim lifecycle.
+  - **i18n:** a lightweight custom React Context + typed dictionary — **no new
+    dependency**, no locale routing. `src/i18n/en.ts` is the source of truth; per-page
+    namespaces live in `src/i18n/ns/*` and compose into `en`/`pt`. `pt.ts` (and each
+    `*Pt` fragment) is typed `: Dictionary` / `: typeof <ns>En`, so a missing or
+    mistyped PT key is a `tsc --noEmit` error — EN/PT cannot drift and nothing ships
+    untranslated. `useT()` does a typed dotted-key lookup with `{var}` interpolation;
+    a `LanguageProvider` persists the choice (`localStorage["az-lang"]`) and updates
+    `document.documentElement.lang`.
+  - **EN-first SSR:** the provider renders English on the server and applies the stored
+    preference in a post-mount effect, so the first client render matches the server
+    render (no hydration mismatch). A returning PT visitor sees at most a one-frame flash.
+  - **Academy:** one `/academy` route with a sticky scroll-spy chapter rail and 8
+    deep-linkable chapters (orientation, the 7-phase pipeline, the five workflows +
+    terminal outcomes, routing R-00..R-99, the risk-tiered tools, the safety system,
+    the AWS↔zero-cost mapping, a glossary). The `/walkthrough` replay UI was extracted
+    into `components/journey-replay.tsx` (`useJourney` + `JourneyViewer` + `JourneyReplay`)
+    and reused so each workflow is runnable from the hub (inject → replay to the real
+    terminal outcome). No agent/backend changes — it calls existing endpoints.
+  - **`/how` absorbed:** now a thin server-side `redirect("/academy#pipeline")`.
+- **Why (and the CLAUDE.md tension):** CLAUDE.md says "all repo content in English."
+  This ADR **deliberately overrides that for user-facing copy only** — English stays
+  the canonical/source language for international reviewers; PT is additive; all code,
+  comments, and identifiers remain English. A bilingual, self-teaching showroom is a
+  stronger portfolio signal than an English-only one, and the requesting stakeholder is
+  Portuguese-speaking.
+- **Honesty fix:** the tools chapter states **14** tools (the real `tools/registry.py`
+  count), not the README/blueprint's aspirational "18" — a teaching surface must match
+  the code. (Doc/code drift in the README is noted, left out of scope here.)
+- **Verified:** `tsc --noEmit` clean (this is the EN/PT key-parity gate), `next lint`
+  clean, `next build` clean; every page + `/academy` renders EN with no hydration
+  warning; `/how` 307→`/academy#pipeline`. Live workflow launchers need the agent on
+  :8080 (they degrade gracefully to an "agent unreachable" note when it is not running).

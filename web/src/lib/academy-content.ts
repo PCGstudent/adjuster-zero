@@ -162,7 +162,7 @@ export const RULES: readonly RuleMeta[] = [
 
 /* ------------------------------------------------------------------- tools */
 
-// The 18 tools grouped by risk tier (#tools). Tier is structural: T0 read-only,
+// The 14 tools grouped by risk tier (#tools). Tier is structural: T0 read-only,
 // T1 reversible writes, T2 money / external comms. Tool names stay verbatim.
 export type TierId = "T0" | "T1" | "T2";
 
