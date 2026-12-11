@@ -5,7 +5,7 @@ export const replayEn = {
   intro:
     "Pick a claim and walk its life one step at a time. Each step shows its real input, the output it produced, and a plain-language explanation of what happened and why. This is a faithful replay of the claim's own audit trail — no re-running, no smoke and mirrors.",
   pickerLabel: "Run a claim, then step through it",
-  agentUnreachable: "Agent unreachable — start it on {base}.",
+  agentUnreachable: "Unable to reach the agent at {base}.",
   running: "Running the claim end-to-end, then assembling its journey…",
   emptyTip:
     "Pick a claim above to begin. Tip: try the fraud and lapsed-policy ones — their journeys show the agent refusing to pay, which is the most instructive path.",
@@ -41,7 +41,7 @@ export const replayPt: typeof replayEn = {
   intro:
     "Escolhe um sinistro e percorre a sua vida um passo de cada vez. Cada passo mostra a sua entrada real, a saída que produziu e uma explicação em linguagem simples do que aconteceu e porquê. É uma reprodução fiel do próprio rasto de auditoria do sinistro — sem re-execução, sem truques.",
   pickerLabel: "Corre um sinistro e depois percorre-o",
-  agentUnreachable: "Agente inacessível — inicia-o em {base}.",
+  agentUnreachable: "Não foi possível contactar o agente em {base}.",
   running: "A correr o sinistro de ponta a ponta e a montar a sua jornada…",
   emptyTip:
     "Escolhe um sinistro acima para começar. Dica: experimenta o de fraude e o de apólice caducada — as suas jornadas mostram o agente a recusar pagar, que é o caminho mais instrutivo.",

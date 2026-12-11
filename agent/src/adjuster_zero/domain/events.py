@@ -44,9 +44,19 @@ class EventType(StrEnum):
     BUDGET_EXHAUSTED = "claim.budget_exhausted"
     REPLAN_LIMIT = "claim.replan_limit"
     RATE_LIMITED = "llm.rate_limited"
+    LLM_STARTED = "llm.started"
+    LLM_ATTEMPT_STARTED = "llm.attempt_started"
+    LLM_ATTEMPT_FINISHED = "llm.attempt_finished"
+    LLM_COMPLETED = "llm.completed"
+    LLM_FAILED = "llm.failed"
     DOWNGRADED = "llm.downgraded"
     SCHEMA_REPAIR = "llm.schema_repair"
     DEGRADED_MODE = "control.degraded_mode"
+    VISION_DESCRIBED = "claim.vision_described"
+    AGENT_STARTED = "agent.started"
+    AGENT_TOOL_SELECTED = "agent.tool_selected"
+    AGENT_FINDING = "agent.finding"
+    AGENT_HANDOFF = "agent.handoff"
 
 
 class EventActor(BaseModel):

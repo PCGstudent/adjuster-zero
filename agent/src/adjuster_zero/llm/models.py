@@ -36,6 +36,12 @@ class TaskKind(StrEnum):
     COVERAGE = "coverage"
     EXPLAIN = "explain"
     DEBUG = "debug"
+    TEAM_COVERAGE_PLAN = "team_coverage_plan"
+    TEAM_COVERAGE_FINDING = "team_coverage_finding"
+    TEAM_INVESTIGATION_PLAN = "team_investigation_plan"
+    TEAM_INVESTIGATION_FINDING = "team_investigation_finding"
+    TEAM_MANAGER = "team_manager"
+    EVALUATE = "evaluation_judge"
 
 
 # The tiering policy in one table so it is auditable and testable.
@@ -43,7 +49,7 @@ _TASK_MODEL: dict[TaskKind, ModelName] = {
     TaskKind.EXTRACT: ModelName.FLASH_LITE,
     TaskKind.CLASSIFY: ModelName.FLASH_LITE,
     TaskKind.FRAUD: ModelName.FLASH_LITE,
-    TaskKind.NARRATIVE: ModelName.FLASH_LITE,
+    TaskKind.NARRATIVE: ModelName.FLASH,  # independently verifies causation and intent before a financial proposal
     TaskKind.VISION: ModelName.FLASH_LITE,  # multimodal extraction
     TaskKind.DEBUG: ModelName.FLASH_LITE,
     TaskKind.PLAN: ModelName.FLASH,
@@ -51,6 +57,12 @@ _TASK_MODEL: dict[TaskKind, ModelName] = {
     TaskKind.LETTER: ModelName.FLASH,
     TaskKind.COVERAGE: ModelName.FLASH,  # money-adjacent determination → flash
     TaskKind.EXPLAIN: ModelName.FLASH,  # quality matters for the explanation
+    TaskKind.TEAM_COVERAGE_PLAN: ModelName.FLASH_LITE,
+    TaskKind.TEAM_COVERAGE_FINDING: ModelName.FLASH_LITE,
+    TaskKind.TEAM_INVESTIGATION_PLAN: ModelName.FLASH_LITE,
+    TaskKind.TEAM_INVESTIGATION_FINDING: ModelName.FLASH_LITE,
+    TaskKind.TEAM_MANAGER: ModelName.FLASH,
+    TaskKind.EVALUATE: ModelName.FLASH,
 }
 
 

@@ -17,7 +17,9 @@ sink so a running claim can route limiter events onto its own timeline.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -55,6 +57,22 @@ class LLMCallMeta:
     prompt: str | None = None
     system: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    call_id: str | None = None  # absent for offline planners and historical decisions
+    attempt_count: int = 0
+    repair_attempted: bool = False
+
+    def trace_refs(self, retrieval_id: int | None = None) -> dict[str, Any]:
+        refs: dict[str, Any] = {}
+        if self.call_id:
+            refs["call_id"] = self.call_id
+        if retrieval_id is not None:
+            refs["retrieval_tool_call_id"] = retrieval_id
+        return refs
+
+
+def image_manifest(body: bytes, mime: str) -> dict[str, Any]:
+    """Public description of the submitted bytes, shared by intake and the model trace."""
+    return {"mime_type": mime, "byte_length": len(body), "sha256": hashlib.sha256(body).hexdigest()}
 
 
 class GeminiClient:
@@ -75,7 +93,7 @@ class GeminiClient:
                 )
             from google import genai  # imported lazily to keep import-time light
 
-            self._client = genai.Client(api_key=self._api_key)
+            self._client = genai.Client(api_key=self._api_key, http_options={"timeout": 60_000})
         return self._client
 
     async def _emit(self, sink: EventSink | None, event_type: str, data: dict[str, Any]) -> None:
@@ -107,40 +125,62 @@ class GeminiClient:
                 system_instruction=system,
                 temperature=temperature,
             )
+            api = self._genai().aio.models
+            meta.model = current.value
+            meta.attempt_count += 1
+            attempt_data = {"attempt": meta.attempt_count, "model": current.value,
+                            "request_kind": "repair" if meta.repair_attempted else "initial"}
+            await self._emit(sink, "llm.attempt_started", attempt_data)
+            started = time.perf_counter()
             try:
-                resp = await self._genai().aio.models.generate_content(
+                resp = await api.generate_content(
                     model=current.value, contents=contents, config=config
                 )
-            except genai_errors.APIError as exc:
-                status = getattr(exc, "code", None)
+            except Exception as exc:
+                status = exc.code if isinstance(exc, genai_errors.APIError) else None
+                # Provider error messages can include request details. Persist
+                # only the status and the stable reason code for failed requests.
+                await self._emit(sink, "llm.attempt_finished", {
+                    **attempt_data, "status": "error", "reason_code": "LLM_TRANSPORT",
+                    "http_status": status, "latency_ms": int((time.perf_counter() - started) * 1000)})
                 retryable = status == 429 or (isinstance(status, int) and 500 <= status < 600)
                 if not retryable or attempt == _MAX_429_ATTEMPTS - 1:
-                    raise EscalateToHuman(
-                        "LLM_TRANSPORT", f"Gemini call failed ({status})", detail=str(exc)
-                    ) from exc
+                    message = f"Gemini call failed ({status})" if status else "The model request could not be completed."
+                    raise EscalateToHuman("LLM_TRANSPORT", message) from exc
                 meta.rate_limited_waits += 1
                 backoff = _BASE_BACKOFF_SEC * (2**attempt)
                 await self._emit(
                     sink, "llm.rate_limited",
-                    {"model": current.value, "status": status, "retry_in_s": backoff},
+                    {**attempt_data, "status": status, "retry_in_s": backoff},
                 )
                 # On the second strike, downgrade flash → flash-lite (more quota).
                 if attempt >= 1 and current is ModelName.FLASH:
                     current = downgrade(current)
                     meta.downgraded = True
-                    await self._emit(sink, "llm.downgraded", {"to": current.value})
+                    await self._emit(sink, "llm.downgraded", {**attempt_data, "to": current.value})
                 await asyncio.sleep(backoff)
                 continue
 
             # success
             usage = getattr(resp, "usage_metadata", None)
             meta.model = current.value
-            meta.tokens_in = getattr(usage, "prompt_token_count", 0) or 0
-            meta.tokens_out = getattr(usage, "candidates_token_count", 0) or 0
+            tokens_in = getattr(usage, "prompt_token_count", 0) or 0
+            tokens_out = getattr(usage, "candidates_token_count", 0) or 0
+            meta.tokens_in += tokens_in
+            meta.tokens_out += tokens_out
+            text = resp.text  # public candidate text; do not capture thought parts or signatures
+            candidates = getattr(resp, "candidates", None) or []
+            finish_reason = getattr(candidates[0], "finish_reason", None) if candidates else None
+            await self._emit(sink, "llm.attempt_finished", {
+                **attempt_data, "status": "response", "raw_response": text,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "tokens_in": tokens_in, "tokens_out": tokens_out,
+                "model_version": getattr(resp, "model_version", None),
+                "provider_response_id": getattr(resp, "response_id", None),
+                "finish_reason": getattr(finish_reason, "value", finish_reason)})
             await db.increment_rpd(
-                current.value, tokens_in=meta.tokens_in, tokens_out=meta.tokens_out
+                current.value, tokens_in=tokens_in, tokens_out=tokens_out
             )
-            text = resp.text
             if text is None:
                 raise EscalateToHuman("LLM_EMPTY", "Gemini returned no text")
             return text
@@ -174,33 +214,61 @@ class GeminiClient:
         then SchemaRepairFailed (an EscalateToHuman subclass). Pass ``images`` as
         (bytes, mime) pairs for multimodal extraction."""
         model = model_for_task(task)
-        meta = LLMCallMeta(model=model.value, prompt=prompt, system=system)
+        meta = LLMCallMeta(model=model.value, prompt=prompt, system=system, call_id=uuid.uuid4().hex)
         started = time.perf_counter()
 
+        async def emit(kind: str, data: dict[str, Any]) -> None:
+            await self._emit(event_sink, kind, {"task": task.value, "call_id": meta.call_id,
+                                                "model": meta.model, **data})
+
+        await emit("llm.started", {
+            "prompt": prompt, "system_prompt": system, "schema_name": schema.__name__, "temperature": temperature,
+            "response_mime_type": "application/json", "response_schema": schema.model_json_schema(mode="validation"),
+            "attachments": [image_manifest(body, mime) for body, mime in (images or [])]})
+        try:
+            result = await self._validated_response(
+                model, prompt, schema, system, temperature, images, emit, meta)
+        except Exception as exc:
+            reason = exc.reason_code if isinstance(exc, EscalateToHuman) else "LLM_TRANSPORT"
+            await emit("llm.failed", {"reason_code": reason, "attempt_count": meta.attempt_count,
+                                      "latency_ms": int((time.perf_counter() - started) * 1000),
+                                      "tokens_in": meta.tokens_in, "tokens_out": meta.tokens_out})
+            if isinstance(exc, EscalateToHuman):
+                raise
+            raise EscalateToHuman(reason, "The model request could not be completed.") from exc
+        meta.latency_ms = int((time.perf_counter() - started) * 1000)
+        await emit("llm.completed", {"latency_ms": meta.latency_ms, "tokens_in": meta.tokens_in,
+                                    "tokens_out": meta.tokens_out, "repaired": meta.repaired,
+                                    "downgraded": meta.downgraded, "attempt_count": meta.attempt_count})
+        return result, meta
+
+    async def _validated_response(
+        self, model: ModelName, prompt: str, schema: type[T], system: str | None,
+        temperature: float, images: list[tuple[bytes, str]] | None, emit: EventSink,
+        meta: LLMCallMeta,
+    ) -> T:
         contents: Any = self._contents(prompt, images)
         last_errors = ""
         last_raw = ""
         # iteration 0 = original, iteration 1 = the single repair attempt
         for iteration in range(2):
-            text = await self._invoke(model, contents, schema, system, temperature, event_sink, meta)
+            text = await self._invoke(model, contents, schema, system, temperature, emit, meta)
             last_raw = text
             try:
                 obj = schema.model_validate_json(text)
-                meta.latency_ms = int((time.perf_counter() - started) * 1000)
                 meta.repaired = iteration > 0
-                return obj, meta
+                return obj
             except ValidationError as exc:
                 last_errors = exc.json()
                 if iteration == 0:
-                    await self._emit(
-                        event_sink, "llm.schema_repair", {"task": task.value}
-                    )
                     repair = (
                         f"{prompt}\n\nYour previous response was invalid JSON for the "
                         f"required schema. Validator errors:\n{last_errors}\n\n"
                         f"Previous response:\n{text}\n\n"
                         "Return ONLY corrected JSON that satisfies the schema."
                     )
+                    await emit("llm.schema_repair", {"repair_prompt": repair, "after_attempt": meta.attempt_count})
+                    meta.repair_attempted = True
                     contents = self._contents(repair, images)
         raise SchemaRepairFailed(last_errors, raw=last_raw)
 

@@ -1,5 +1,7 @@
 export interface Claim {
   id: string;
+  rule_id?: string | null;
+  reason_code?: string | null;
   state: string;
   workflow: string | null;
   line: string | null;
@@ -43,6 +45,14 @@ export interface AgentDecision {
   ts: string;
   decision_type: string;
   model: string | null;
+  prompt?: string | null;
+  system_prompt?: string | null;
+  guardrails?: {
+    call_id?: string;
+    retrieval_tool_call_id?: string | number;
+    cited_ids?: string[];
+    [key: string]: unknown;
+  } | null;
   output: Record<string, unknown> | null;
   confidence: number | null;
   alternatives: unknown[] | null;
@@ -53,11 +63,24 @@ export interface AgentDecision {
   latency_ms: number | null;
 }
 
-export interface ClaimDetail {
+type Resolution = "approve" | "reject" | "modify";
+
+interface PaymentControls {
+  allowed_resolutions?: Resolution[];
+  payment_hold?: {
+    status: string; reason?: string; evidence_quote?: string; call_id?: string; answer_disposition?: string;
+    intent_status?: string; intent_quote?: string; mechanism_quote?: string;
+    policy_citations?: string[]; policy_retrieval_tool_call_id?: number | null;
+  } | null;
+}
+
+export interface ClaimDetail extends PaymentControls {
   claim: Claim;
   events: ClaimEvent[];
   decisions: AgentDecision[];
   tool_calls: ToolCall[];
+  /** The browser could not confirm the open approval with this service. */
+  approval_check_failed?: boolean;
 }
 
 export interface Scenario {
@@ -102,7 +125,7 @@ export interface Journey {
   steps: JourneyStep[];
 }
 
-export interface Approval {
+export interface Approval extends PaymentControls {
   id: string;
   claim_id: string;
   requested_action: {
@@ -110,10 +133,13 @@ export interface Approval {
     amount?: number;
     reason?: string;
     payee_id?: string;
+    letter_body?: string;
+    payout_calculation?: { coverage_limit?: number | null } | null;
   };
   risk_tier: number;
   confidence: number | null;
   status: string;
+  evidence_refs?: string[];
   created_at: string;
   sla_at: string | null;
 }

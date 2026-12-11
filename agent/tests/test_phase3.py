@@ -107,6 +107,10 @@ class CoverageFakeClient(GeminiClient):
             return self._e, meta
         if task == TaskKind.COVERAGE:
             return self._d, meta
+        if task == TaskKind.NARRATIVE:
+            from adjuster_zero.planner.narrative import NarrativeAssessment
+            return NarrativeAssessment(plausible=True, coherence=0.95, peril_supported=True,
+                                       evidence_quote=prompt.split('"""')[1].strip()), meta
         return self._c, meta
 
 

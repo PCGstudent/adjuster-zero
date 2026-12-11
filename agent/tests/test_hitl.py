@@ -119,7 +119,7 @@ def test_w2_pay_modify_uses_my_amount() -> None:
         assert paused.workflow is Workflow.W2
         appr = await store.get_approval(approval_id_for("CLM-D"))
         assert appr["requested_action"]["type"] == "pay"
-        assert appr["requested_action"]["amount"] == 2800
+        assert appr["requested_action"]["amount"] == 2300  # $2,800 repair less the $500 collision deductible
 
         final = await resume_claim(
             deps, checkpointer=saver, thread_id=agg.id,

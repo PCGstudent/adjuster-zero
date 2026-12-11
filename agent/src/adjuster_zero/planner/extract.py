@@ -7,6 +7,7 @@ validated model plus call metadata for the decision log.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Mapping
 
 from ..llm import GeminiClient, TaskKind
@@ -19,7 +20,10 @@ _SYSTEM = (
     "loss_date (ISO YYYY-MM-DD), loss_location, peril, description. List any "
     "required field you cannot find in `missing_required`. Set overall_completeness "
     "to the fraction of required fields confidently present. Never invent a value; "
-    "use null and lower confidence when unsure."
+    "use null and lower confidence when unsure. For policy_number, loss_date and "
+    "loss_location include the shortest verbatim source_quote that supports the "
+    "value. The current date in your instructions is not evidence that the loss "
+    "happened today. Do not infer the location from the policy, claimant or peril."
 )
 # NOTE: `overall_completeness` and `missing_required` returned by the LLM are kept
 # for observability ONLY. Routing uses `assess_completeness` below — the orchestrator
@@ -45,6 +49,53 @@ def assess_completeness(fields: Mapping[str, str | None]) -> tuple[float, list[s
     present = [f for f in REQUIRED_INTAKE_FIELDS if (fields.get(f) or "").strip()]
     missing = [f for f in REQUIRED_INTAKE_FIELDS if f not in present]
     return len(present) / len(REQUIRED_INTAKE_FIELDS), missing
+
+
+def intake_facts(
+    result: FnolExtraction, narrative: str, supplied: Mapping[str, str], *, verify_source: bool
+) -> tuple[dict[str, str], dict[str, float]]:
+    """Keep evidenced intake facts, then apply explicit form fields.
+
+    Relative dates can legitimately differ from the literal loss date. Their
+    quoted phrase must still appear in the report. Deterministic fixtures already
+    supply structured outputs and do not have a model prompt to substantiate.
+    """
+    fields: dict[str, str] = {}
+    confidence: dict[str, float] = {}
+    source = " ".join(narrative.casefold().split())
+    for field in result.fields:
+        if not field.value or field.value.strip().casefold() in {
+            "", "unknown", "n/a", "unspecified", "not specified", "not provided", "not mentioned",
+        }:
+            continue
+        value = field.value.strip()
+        if verify_source and field.name in REQUIRED_INTAKE_FIELDS:
+            support = " ".join((field.source_quote or value).casefold().split())
+            if not support or support not in source:
+                continue
+            if field.name == "policy_number" and value.casefold() not in source:
+                continue
+            if field.name == "loss_location" and value.casefold() not in support:
+                # Retain the claimant's exact place description when a model
+                # expands an abbreviation or adds a city/state absent from it.
+                named_parts = {word for word in re.findall(r"\w+", value.casefold()) if len(word) > 2}
+                if not named_parts.intersection(re.findall(r"\w+", support)):
+                    continue
+                value = (field.source_quote or value).strip()
+            if field.name == "loss_date":
+                try:
+                    value = dt.date.fromisoformat(value).isoformat()
+                except ValueError:
+                    continue
+        if field.name == "policy_number":
+            value = value.upper()
+        fields[field.name] = value
+        confidence[field.name] = field.confidence
+    for key, value in supplied.items():
+        if key in REQUIRED_INTAKE_FIELDS and value.strip():
+            fields[key] = value.strip().upper() if key == "policy_number" else value.strip()
+            confidence[key] = 1.0
+    return fields, confidence
 
 
 async def extract_fnol_fields(

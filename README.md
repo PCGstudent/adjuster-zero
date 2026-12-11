@@ -1,25 +1,48 @@
 # Adjuster Zero
 
-> **An autonomous insurance-claims operations agent.** It ingests a First Notice
-> of Loss, extracts and verifies it against policy systems, routes it across five
-> workflows (straight-through payment, standard adjudication, fraud investigation,
-> information request, high-severity escalation) via a deterministic, replayable
-> rule engine fed by LLM classification; executes investigation and settlement
-> through 18 risk-tiered, schema-validated tools orchestrated by a durable state
-> machine; pays small clean claims with zero human touch and pauses for human
-> approval everywhere else; and records every decision — confidence, alternatives,
-> citations, overrides — in an event-sourced audit log rendered live on a
-> transparent operations dashboard.
+Adjuster Zero is a proof of concept for processing insurance claims. In the live
+studio you can edit a loss report or submit a damage photo, watch the model
+interpret it and compare the resulting decisions. The insurance records,
+payments and customer communications in the demonstration are synthetic.
 
-🚧 **Building in public.** All data is 100% synthetic. Running cost: ~€0/month.
+Gemini extracts the facts, classifies the loss, assesses the narrative and
+grounds its coverage assessment in retrieved guidelines. LangGraph orchestrates
+the tools and five workflows. Rule R-06 delegates an ambiguous fraud signal to
+Gemini to choose between human adjudication and fraud investigation. Payment
+requires a recorded policy gate or a human approval.
 
-The opinionated stance that makes this a portfolio signal rather than a demo:
-**the LLM never owns control flow.** The LLM proposes (plans, classifications,
-drafts); a deterministic state machine disposes (routes, gates, executes,
-compensates). Money never moves without a hard-coded policy tier or a human
-signature. Every decision is replayable from an append-only event log.
+Live Flow uses a three-agent team by default when Gemini is available. Coverage
+and Investigation run in parallel. Each selects a permitted tool and cites its
+findings. The claims manager receives both reports and can ask where the vehicle
+was during a hailstorm. Answering resumes the same claim. Select an agent in the
+decision trace to inspect its calls, sources and handoff. Open Evaluation to see
+the checks for that claim. Classic flow is also available for written reports
+offline and for comparing the original orchestration.
 
-## Stack (live, zero-cost profile)
+## Run the live studio
+
+With the dependencies installed (`uv sync --frozen` in `agent` and `npm ci` in
+`web`) and `GEMINI_API_KEY` in the root `.env`, run this at the repository root.
+
+```sh
+python scripts/demo.py
+```
+
+Open [the live studio](http://127.0.0.1:3004/flow). The launcher builds the
+production UI and starts a loopback-only agent. Keep it running to retain local
+cases and their checkpoints. Select a step in the decision trace to inspect its
+rules, tool calls and retrieved passages. Each recorded Gemini call exposes its
+system instruction, message and response. The claim ID opens a reusable link to
+that run. The guide includes an editable walkthrough and the repeatable Gemini
+test suite. [Demo guide](docs/demo-script.md)
+
+The [agent evaluation room](http://127.0.0.1:3004/evaluations) runs the
+three-agent claims team on synthetic reference cases. Inspect each specialist's
+tool selections and handoffs, verify financial gates, and compare the model
+judge with a recorded human review. The suite also exercises repeatability,
+counterfactuals and seeded failures. [Evaluation methods and demo cases](docs/avaliacao-agentes.md)
+
+## Stack and deployment options
 
 | Layer | Choice |
 |---|---|
@@ -65,8 +88,10 @@ Tests / lint / typecheck: `make test`, `make lint`, `make typecheck`
 ## What the LLM is **NOT** allowed to do
 
 - Trigger any side effect directly (its output is always validated data first).
-- Own routing (a pure, versioned, unit-tested rule function does — the LLM only
-  breaks the R-06 ambiguous band, and that tiebreak is logged with alternatives).
+- Override an obligatory route. A versioned rule function applies routing
+  gates. R-06 permits a model choice between W2 and W3. On discretionary hail
+  cases, the team can ask one targeted exposure question under R-TEAM-CLARIFY.
+  An uncertain answer can require a human review before any settlement.
 - Execute a payment or send a customer comm without a structural gate
   (`approval_ref` / `policy_gate_ref`) — the ungated call is unrepresentable.
 - Loop unbounded: max 2 replans and a per-claim token budget, enforced by the
@@ -77,9 +102,9 @@ Tests / lint / typecheck: `make test`, `make lint`, `make typecheck`
 | ID | Workflow | Terminal | Human touch |
 |---|---|---|---|
 | W1 | Straight-through processing | CLOSED (auto-paid) | none — tier-0 policy gate |
-| W2 | Standard adjudication / fast-deny | SETTLED or DENIED | approve / modify / reject |
+| W2 | Standard adjudication | CLOSED, DENIED or ESCALATED | approve, modify a proposed payment or reject the proposal |
 | W3 | Fraud investigation (SIU) | ESCALATED | human-led; **no payment edge** |
-| W4 | Information request loop | re-triage on docs / WITHDRAWN | none (claimant-facing) |
+| W4 | Information request loop | INFO_PENDING, then re-triage on new facts | claimant supplies missing information |
 | W5 | High-severity escalation | ESCALATED with packet | human-led, agent prepares |
 
 ## AWS ↔ zero-cost mapping (same patterns, two stacks)

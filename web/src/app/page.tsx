@@ -1,124 +1,62 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { LanguageToggle } from "@/components/language-toggle";
-import { CAPABILITIES, litCapabilities } from "@/lib/capabilities";
-import { useGlobalEvents } from "@/lib/hooks";
-import { useT } from "@/i18n/provider";
+import { ArrowRight, ArrowUpRight, Camera, CarFront, MapPinOff, HeartPulse } from "lucide-react";
+import { Nav } from "@/components/nav";
+import { useLang } from "@/i18n/provider";
+import { useClaims } from "@/lib/hooks";
+import s from "./home.module.css";
 
-// Copy lives in the dictionary (landing.*); these arrays carry only stable keys so the
-// data stays pure and the text is resolved at render via t().
-const SCENARIO_KEYS = ["settle", "refusal", "fraud"] as const;
-const TRANSLATION_KEYS = ["claims", "invoices", "leads", "tickets"] as const;
+const starters = [
+  { key: "glass", icon: CarFront },
+  { key: "missing", icon: MapPinOff },
+  { key: "injury", icon: HeartPulse },
+] as const;
 
 export default function Landing() {
-  const t = useT();
-  const events = useGlobalEvents();
-  const lit = litCapabilities(new Set(events.map((e) => e.type)));
-
+  const { t, lang } = useLang();
+  const { claims } = useClaims();
+  const recent = [...claims].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3);
   return (
-    <main className="mx-auto max-w-5xl px-6 py-16">
-      <div className="mb-6 flex justify-end">
-        <LanguageToggle />
-      </div>
-
-      <section className="mb-16 text-center">
-        <h1 className="text-balance text-5xl font-bold tracking-tight">{t("landing.heroTitle")}</h1>
-        <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground">
-          {t("landing.heroSubtitle")}
-        </p>
-        <div className="mt-8 flex justify-center gap-3">
-          <Link href="/flow">
-            <Button size="lg">
-              {t("landing.ctaWatch")} <ArrowRight className="h-4 w-4" />
-            </Button>
-          </Link>
-          <Link href="/academy">
-            <Button size="lg" variant="outline">
-              {t("landing.ctaHow")}
-            </Button>
-          </Link>
-          <Link href="/analytics">
-            <Button size="lg" variant="outline">
-              {t("landing.ctaNumbers")}
-            </Button>
-          </Link>
+    <main className={s.page}>
+      <Nav />
+      <section className={s.hero}>
+        <div className={s.intro}>
+          <h1>{t("landing.title")}</h1>
+          <p>{t("landing.description")}</p>
+          <div className={s.actions}>
+            <Link href="/flow" className={s.primary}>{t("landing.enter")} <ArrowRight size={17} /></Link>
+            <Link href="/academy" className={s.secondary}>{t("landing.explore")} <ArrowUpRight size={15} /></Link>
+          </div>
         </div>
-        <p className="mt-4 text-xs text-muted-foreground">{t("landing.heroFootnote")}</p>
+        <figure className={s.figure}>
+          <Image src="/samples/windscreen.jpg" fill priority sizes="(max-width: 760px) 100vw, 52vw" alt={t("landing.alt")} />
+          <figcaption><Camera size={20} aria-hidden="true" /><span><small>{t("landing.sample")}</small>{t("landing.photograph")}</span></figcaption>
+        </figure>
       </section>
-
-      <section className="mb-16 grid gap-4 md:grid-cols-3">
-        {SCENARIO_KEYS.map((key) => (
-          <Card key={key}>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                {t(`landing.scenarios.${key}.title`)}
-                <span className="text-xs text-muted-foreground">
-                  {t(`landing.scenarios.${key}.route`)}
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              {t(`landing.scenarios.${key}.body`)}
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-
-      <section className="mb-16">
-        <h2 className="mb-4 text-center text-2xl font-semibold">{t("landing.capsTitle")}</h2>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          {CAPABILITIES.map((c, i) => {
-            const on = lit.has(c.key);
-            return (
-              <div
-                key={c.key}
-                className={`rounded-lg border px-3 py-2 text-sm transition-colors ${on ? "border-primary/50 bg-primary/10 text-foreground" : "border-border text-muted-foreground"}`}
-              >
-                <span className="mr-2 font-mono text-xs">{i + 1}</span>
-                {c.label} {on && <Check className="inline h-3 w-3 text-primary" />}
-              </div>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-center text-xs text-muted-foreground">{t("landing.capsFootnote")}</p>
-      </section>
-
-      <section className="mb-16">
-        <h2 className="mb-4 text-center text-2xl font-semibold">{t("landing.translateTitle")}</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {TRANSLATION_KEYS.map((key) => (
-            <div
-              key={key}
-              className="flex items-center justify-between rounded-lg border border-border px-4 py-3 text-sm"
-            >
-              <span className="font-medium">{t(`landing.translations.${key}.domain`)}</span>
-              <span className="font-mono text-xs text-muted-foreground">
-                {t(`landing.translations.${key}.flow`)}
-              </span>
-            </div>
+      <section className={s.examples}>
+        <h2>{t("landing.start")}</h2>
+        <div className={s.tiles}>
+          {starters.map(({ key, icon: Icon }) => (
+            <Link href={`/flow?scenario=${key}`} key={key} className={s.tile}>
+              <span className={s.icon}><Icon size={20} /></span>
+              <div><h3>{t(`flow.presets.${key}`)}</h3><p>{t(`landing.${key}`)}</p></div>
+              <ArrowUpRight className={s.arrow} size={16} aria-hidden="true" />
+            </Link>
           ))}
         </div>
       </section>
-
-      <section className="mb-16 rounded-lg border border-border p-6 text-sm text-muted-foreground">
-        <h2 className="mb-3 text-lg font-semibold text-foreground">{t("landing.techTitle")}</h2>
-        <p>{t("landing.techBody")}</p>
-      </section>
-
-      <section className="text-center">
-        <h2 className="text-2xl font-semibold">{t("landing.ctaTitle")}</h2>
-        <p className="mt-2 text-muted-foreground">{t("landing.ctaSubtitle")}</p>
-        <div className="mt-5">
-          <Link href="/contact">
-            <Button size="lg">
-              {t("landing.ctaTalk")} <ArrowRight className="h-4 w-4" />
-            </Button>
+      <section className={s.history}>
+        <div className={s.sectionHead}><h2>{t("landing.history")}</h2><Link href="/queue">{t("landing.all")} <ArrowRight size={14} /></Link></div>
+        {recent.length ? recent.map(c => (
+          <Link className={s.row} href={`/claims/${encodeURIComponent(c.id)}`} key={c.id}>
+            <span className={s.caseId}>{c.id}</span><span>{c.workflow || "—"}</span>
+            <span className={s.state}>{c.state.replaceAll("_", " ")}</span>
+            <time dateTime={c.updated_at}>{new Date(c.updated_at).toLocaleTimeString(lang === "pt" ? "pt-PT" : "en-GB", {hour:"2-digit", minute:"2-digit"})}</time>
+            <ArrowUpRight size={15} aria-label={t("landing.openCase")} />
           </Link>
-        </div>
+        )) : <p className={s.empty}>{t("landing.empty")}</p>}
       </section>
     </main>
   );

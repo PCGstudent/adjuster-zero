@@ -1,4 +1,24 @@
 {
+  "POL-99050": {
+    "policy_id": "pol_99050",
+    "status": "active",
+    "holder": "K. Singh",
+    "effective_from": "2025-01-01",
+    "effective_to": "2027-12-31",
+    "coverages": [
+      {
+        "code": "AUTO-COMP",
+        "limit": 50000,
+        "deductible": 500
+      },
+      {
+        "code": "AUTO-COLL",
+        "limit": 50000,
+        "deductible": 500
+      }
+    ],
+    "endorsements": []
+  },
   "POL-88341": {
     "policy_id": "pol_88341",
     "status": "active",
@@ -51,6 +71,26 @@
       {
         "code": "AUTO-COLL",
         "limit": 60000,
+        "deductible": 500
+      }
+    ],
+    "endorsements": []
+  },
+  "POL-55200": {
+    "policy_id": "pol_55200",
+    "status": "active",
+    "holder": "D. Frost",
+    "effective_from": "2024-01-01",
+    "effective_to": "2027-12-31",
+    "coverages": [
+      {
+        "code": "AUTO-COMP",
+        "limit": 70000,
+        "deductible": 250
+      },
+      {
+        "code": "AUTO-COLL",
+        "limit": 70000,
         "deductible": 500
       }
     ],

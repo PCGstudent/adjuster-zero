@@ -5,7 +5,7 @@
 export const inboxEn = {
   title: "Approval inbox",
   pending:
-    "{n} pending. Approve / Modify / Reject resumes the paused claim (durable interrupt + checkpointer).",
+    "Awaiting review · {n}. Open a claim to inspect the evidence behind the proposal.",
   empty: "Nothing pending — the agent is keeping up.",
   badge: {
     denial: "Denial",
@@ -34,7 +34,7 @@ export const inboxEn = {
 export const inboxPt: typeof inboxEn = {
   title: "Caixa de aprovações",
   pending:
-    "{n} pendente(s). Aprovar / Modificar / Rejeitar retoma o processo em pausa (interrupção durável + checkpointer).",
+    "Em revisão · {n}. Abre um sinistro para consultar a evidência que sustenta a proposta.",
   empty: "Nada pendente — o agente está a dar conta do recado.",
   badge: {
     denial: "Recusa",

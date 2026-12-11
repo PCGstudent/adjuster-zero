@@ -14,6 +14,7 @@ from psycopg.types.json import Json
 from .. import db
 from ..domain.aggregate import ClaimAggregate
 from ..domain.events import ClaimEvent
+from .assurance_log import accept_audit
 from .store import ApprovalRecord, DecisionRecord
 
 
@@ -88,6 +89,15 @@ class PostgresClaimStore:
                 await cur.execute(self._upsert_sql(), self._upsert_params(agg))
                 await cur.execute(self._EVENT_SQL, self._event_params(ev))
 
+    async def escalate_claim(self, ev: ClaimEvent) -> None:
+        pool = db.get_pool()
+        if pool is None:
+            return
+        async with pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            await cur.execute("UPDATE claims SET state='ESCALATED', version=version+1, updated_at=now() WHERE id=%s",
+                              (ev.claim_id,))
+            await cur.execute(self._EVENT_SQL, self._event_params(ev))
+
     async def upsert_claim(self, agg: ClaimAggregate) -> None:
         pool = db.get_pool()
         if pool is None:
@@ -147,10 +157,10 @@ class PostgresClaimStore:
                  dec.tokens_in, dec.tokens_out, dec.latency_ms, dec.trace_id),
             )
 
-    async def record_tool_call(self, r: dict[str, Any]) -> None:
+    async def record_tool_call(self, r: dict[str, Any]) -> int | None:
         pool = db.get_pool()
         if pool is None:
-            return
+            return None
         # Only a SUCCESSFUL side effect claims the unique idempotency slot. A
         # failed/ambiguous attempt records with a null key so it neither blocks a
         # later successful retry from recording nor is mistaken for a settled
@@ -162,13 +172,15 @@ class PostgresClaimStore:
                 INSERT INTO tool_calls (claim_id, exec_id, seq, tool, risk_tier, args,
                     args_hash, idempotency_key, status, result, error_code, latency_ms, cached)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (idempotency_key) DO NOTHING
+                ON CONFLICT (idempotency_key) DO NOTHING RETURNING id
                 """,
                 (r["claim_id"], r.get("exec_id"), r.get("seq", 0), r["tool"], r["risk_tier"],
                  Json(r.get("args")), r.get("args_hash"), idem,
                  r["status"], Json(r.get("result")), r.get("error_code"),
                  r.get("latency_ms", 0), r.get("cached", False)),
             )
+            row = await cur.fetchone()
+            return int(row[0]) if row else None
 
     async def start_execution(
         self, exec_id: str, claim_id: str, workflow: str | None, engine_ref: str | None
@@ -212,7 +224,7 @@ class PostgresClaimStore:
     async def get_events(self, claim_id: str) -> list[dict[str, Any]]:
         return await self._query(
             "SELECT id, ts, type, actor, data, trace_id FROM claim_events "
-            "WHERE claim_id = %s ORDER BY ts, id",
+            "WHERE claim_id = %s AND type NOT LIKE 'evaluation.%%' ORDER BY ts, id",
             (claim_id,),
         )
 
@@ -226,9 +238,50 @@ class PostgresClaimStore:
             "SELECT * FROM tool_calls WHERE claim_id = %s ORDER BY ts", (claim_id,)
         )
 
+    async def get_evaluation_detail(self, claim_id: str) -> dict[str, Any] | None:
+        pool = db.get_pool()
+        if pool is None:
+            raise RuntimeError("The evaluation store is unavailable")
+        # A payment and its gate must be read from the same committed snapshot.
+        async with pool.connection() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            await cur.execute("SELECT * FROM claims WHERE id = %s", (claim_id,))
+            claim = await cur.fetchone()
+            if not claim:
+                return None
+            result: dict[str, Any] = {"claim": claim}
+            statements = {
+                "events": "SELECT * FROM claim_events WHERE claim_id = %s ORDER BY ts, id",
+                "tool_calls": "SELECT * FROM tool_calls WHERE claim_id = %s ORDER BY ts, id",
+                "decisions": "SELECT * FROM agent_decisions WHERE claim_id = %s ORDER BY ts, id",
+                "approvals": "SELECT * FROM approvals WHERE claim_id = %s ORDER BY created_at, id",
+            }
+            for key, statement in statements.items():
+                await cur.execute(statement, (claim_id,))
+                result[key] = list(await cur.fetchall())
+            return result
+
+    async def record_assurance(self, claim_id: str, kind: str, payload: dict[str, Any], *, retry: bool = False) -> bool:
+        pool = db.get_pool()
+        if pool is None:
+            raise RuntimeError("The evaluation store is unavailable")
+        async with pool.connection() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+            # Only the small reservation/commit is locked, never Gemini inference
+            # or business transitions. Different service processes share the lock.
+            await cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("assurance:" + claim_id,))
+            await cur.execute("SELECT type, ts, data FROM claim_events WHERE claim_id=%s AND type LIKE 'evaluation.%%' "
+                              "AND data->>'snapshot_id'=%s AND data->>'rubric_version'=%s ORDER BY id",
+                              (claim_id, payload["snapshot_id"], payload["rubric_version"]))
+            if not accept_audit(kind, payload, list(await cur.fetchall()), retry):
+                return False
+            actor = {"kind": "human" if kind == "evaluation.reviewed" else "system", "component": "assurance"}
+            await cur.execute("INSERT INTO claim_events (claim_id,type,v,actor,data) VALUES (%s,%s,1,%s,%s)",
+                              (claim_id, kind, Json(actor), Json(payload)))
+            return True
+
     async def get_recent_events(self, limit: int = 50) -> list[dict[str, Any]]:
         return await self._query(
-            "SELECT id, claim_id, ts, type, actor, data, trace_id FROM claim_events "
+            "SELECT id, claim_id, ts, type, actor, data, trace_id FROM claim_events WHERE type NOT LIKE 'evaluation.%%' "
             "ORDER BY ts DESC, id DESC LIMIT %s",
             (limit,),
         )
@@ -280,6 +333,19 @@ class PostgresClaimStore:
         rows = await self._query("SELECT * FROM approvals WHERE id = %s", (approval_id,))
         return rows[0] if rows else None
 
+    async def get_payment_evidence(self, claim_ids: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if not claim_ids:
+            return [], []
+        events = await self._query(
+            "SELECT claim_id, ts, type, data FROM claim_events WHERE claim_id = ANY(%s) AND "
+            "(type IN ('claim.received', 'claim.document_received', 'claim.investigated') "
+            "OR (type = 'llm.failed' AND data->>'task' = 'narrative')) ORDER BY ts, id",
+            (claim_ids,))
+        decisions = await self._query(
+            "SELECT claim_id, ts, output, guardrails FROM agent_decisions WHERE claim_id = ANY(%s) "
+            "AND output->>'task' = 'narrative' ORDER BY ts, id", (claim_ids,))
+        return events, decisions
+
     async def list_pending_approvals(self) -> list[dict[str, Any]]:
         return await self._query(
             "SELECT * FROM approvals WHERE status = 'pending' ORDER BY sla_at NULLS LAST, created_at"
@@ -288,10 +354,10 @@ class PostgresClaimStore:
     async def resolve_approval(
         self, approval_id: str, *, resolution: str, delta: dict[str, Any] | None,
         reason_code: str | None, resolved_by: str | None,
-    ) -> None:
+    ) -> bool:
         pool = db.get_pool()
         if pool is None:
-            return
+            return False
         status = {"approve": "approved", "modify": "modified", "reject": "rejected"}[resolution]
         # resolved_by is a users.id UUID FK; without seeded auth users we leave it
         # NULL (the resolution + reason_code capture the human action for calibration).
@@ -300,7 +366,8 @@ class PostgresClaimStore:
                 """
                 UPDATE approvals SET status=%s, resolution=%s, delta=%s, reason_code=%s,
                     resolved_at=now()
-                WHERE id=%s
+                WHERE id=%s AND status='pending'
                 """,
                 (status, resolution, Json(delta), reason_code, approval_id),
             )
+            return cur.rowcount == 1

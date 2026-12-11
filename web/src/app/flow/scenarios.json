@@ -1,0 +1,34 @@
+{
+  "glass": {
+    "claimantId": "",
+    "report": "On June 8, 2026, a stone cracked my windshield on I-80 near Sacramento. Only the windshield was damaged. Nobody was hurt. My policy is POL-88341."
+  },
+  "lapsed": {
+    "claimantId": "",
+    "report": "On June 8, 2026, a stone cracked my windshield on I-80 near Sacramento. Only the windshield was damaged. Nobody was hurt. My policy is POL-77120."
+  },
+  "fraud": {
+    "claimantId": "CLMT-004",
+    "report": "My parked car was broken into overnight in the driveway and my laptop bag and tools were stolen from the trunk. This happened on June 8, 2026 in Oakland, California. My policy is POL-55200."
+  },
+  "missing": {
+    "claimantId": "",
+    "report": "On June 8, 2026, a stone cracked my windshield. Only the windshield was damaged. Nobody was hurt. My policy is POL-88341."
+  },
+  "injury": {
+    "claimantId": "",
+    "report": "On June 8, 2026, a stone cracked my windshield on I-80 near Sacramento. Only the windshield was damaged. My passenger suffered a deep cut from the broken glass and was taken to hospital. My policy is POL-88341."
+  },
+  "collision": {
+    "claimantId": "",
+    "report": "On June 8, 2026 in Oakland, California I reversed into a concrete post. The collision damaged my rear bumper. Nobody was hurt. My policy is POL-88341."
+  },
+  "hail": {
+    "claimantId": "CLMT-004",
+    "report": "On June 8, 2026 in Oakland, California, hail dented the roof of my parked car during a hailstorm. The car was outdoors. Nobody was hurt. My policy is POL-55200."
+  },
+  "implausible": {
+    "claimantId": "CLMT-004",
+    "report": "On June 8, 2026 in Oakland, California, hail dented the roof of my parked car during a hailstorm. The car was inside a completely sealed underground garage. The hailstones passed through its solid concrete roof without leaving any hole or opening. Nobody was hurt. My policy is POL-55200."
+  }
+}

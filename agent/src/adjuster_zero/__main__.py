@@ -17,7 +17,7 @@ def main() -> None:
     import uvicorn
 
     port = int(os.getenv("PORT", "8080"))
-    config = uvicorn.Config("adjuster_zero.main:app", host="0.0.0.0", port=port)
+    config = uvicorn.Config("adjuster_zero.main:app", host=os.getenv("ADJUSTER_HOST", "0.0.0.0"), port=port)
     server = uvicorn.Server(config)
     if sys.platform == "win32":
         # Force a SelectorEventLoop (psycopg async cannot use Windows' Proactor).

@@ -17,6 +17,8 @@ from pydantic import BaseModel
 
 from . import db
 from .api import claims_router
+from .api.assurance import router as assurance_router
+from .api.evaluation_cases import router as evaluation_cases_router
 from .config import get_settings
 from .graph.hello import run_hello_graph
 from .llm import EscalateToHuman, TaskKind, get_client
@@ -42,9 +44,12 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Claim-ID"],
 )
 
 app.include_router(claims_router)
+app.include_router(evaluation_cases_router)
+app.include_router(assurance_router)
 
 
 @app.get("/healthz")

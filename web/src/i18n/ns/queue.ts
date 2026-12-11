@@ -4,7 +4,7 @@ export const queueEn = {
   storm: "Storm (25)",
   watchDemo: "Watch the guided demo",
   injectHeading: "Inject a synthetic claim",
-  agentUnreachable: "Agent unreachable — start it on {base}.",
+  agentUnreachable: "Unable to reach the agent at {base}.",
   queueHeading: "Claims queue ({n})",
   table: {
     claim: "Claim",
@@ -31,7 +31,7 @@ export const queuePt: typeof queueEn = {
   storm: "Tempestade (25)",
   watchDemo: "Ver a demo guiada",
   injectHeading: "Injetar uma reclamação sintética",
-  agentUnreachable: "Agente inacessível — inicie-o em {base}.",
+  agentUnreachable: "Não foi possível contactar o agente em {base}.",
   queueHeading: "Fila de reclamações ({n})",
   table: {
     claim: "Reclamação",

@@ -19,6 +19,51 @@ from adjuster_zero.tools.executor import ToolArgInvalid, ToolNotAllowed
 from adjuster_zero.tools.schemas import PaymentAuthorization, PaymentExecuteArgs
 
 
+@pytest.mark.parametrize(("place", "date", "peril", "status"), [
+    ("Oakland, California", "2026-06-08", "hail", "corroborated"),
+    ("  Oakland, CA, U.S.A. ", "2026-06-08", "hailstorm", "corroborated"),
+    ("Oakland, Califórnia", "2026-06-08", "granizo", "corroborated"),
+    ("Nova york", "2026-12-09", "hail", "no_matching_record"),
+    ("New York", "2026-06-08", "hail", "no_matching_record"),
+    ("Oakland, New Jersey", "2026-06-08", "hail", "no_matching_record"),
+    ("Oakland, CA", "2026-12-09", "hail", "no_matching_record"),
+    ("Oakland, CA", "2026-06-08", "wind", "no_matching_record"),
+    ("", "2026-06-08", "hail", "insufficient_input"),
+    ("Oakland, CA", "06/08/2026", "hail", "insufficient_input"),
+])
+async def test_weather_catalog_matches_the_reported_observation(place: str, date: str, peril: str, status: str) -> None:
+    ex = ToolExecutor(build_registry())
+    query = {"location": place, "date": date, "peril": peril}
+    result = await ex.execute(None, "weather_event_verify", query, claim_id="CLM-WEATHER")
+    assert result.ok and result.data is not None
+    data = result.data
+    assert data["status"] == status and data["degraded"] is False
+    if status == "corroborated":
+        assert data["verified"] is True and data["event"]["distance_km"] is None
+        assert data["event"]["record_id"] == "DEMO-WX-OAK-20260608-HAIL"
+        assert data["event"]["date"] == date and data["event"]["location"] == "Oakland, California"
+        assert "separate evidence" in data["note"]
+    else:
+        assert data["verified"] is False and data["event"] is None and "unknown" in data["note"]
+    cached = await ex.execute(None, "weather_event_verify", query, claim_id="CLM-WEATHER")
+    assert cached.cached and cached.data == result.data
+
+
+async def test_weather_coordinates_constrain_the_match_and_support_the_distance() -> None:
+    ex = ToolExecutor(build_registry())
+    base = {"date": "2026-06-08", "peril": "hail"}
+    for coordinates, status, distance in (
+        ({"lat": 37.8316, "lng": -122.2626}, "corroborated", 0.0),
+        ({"lat": 37.8044, "lng": -122.2711}, "corroborated", 3.1),
+        ({"lat": 40.7128, "lng": -74.0060, "location": "Oakland, CA"}, "no_matching_record", None),
+        ({"lat": 37.8316, "lng": -122.2626, "location": "New York"}, "no_matching_record", None),
+        ({"lat": 37.8, "location": "Oakland, CA"}, "insufficient_input", None),
+    ):
+        response = await ex.execute(None, "weather_event_verify", {**base, **coordinates}, claim_id="CLM-WEATHER")
+        assert response.ok and response.data is not None and response.data["status"] == status
+        assert (response.data["event"] or {}).get("distance_km") == distance
+
+
 # ── Structural payment gate (thesis 4) ───────────────────────────────────────
 def test_payment_authorization_requires_a_ref() -> None:
     with pytest.raises(ValidationError):

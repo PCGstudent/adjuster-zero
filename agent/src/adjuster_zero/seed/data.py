@@ -12,6 +12,18 @@ from pydantic import BaseModel, Field
 
 # ── Mock policy-admin system ─────────────────────────────────────────────────
 POLICIES: dict[str, dict[str, Any]] = {
+    "POL-99050": {
+        "policy_id": "pol_99050",
+        "status": "active",
+        "holder": "K. Singh",
+        "effective_from": "2025-01-01",
+        "effective_to": "2027-12-31",
+        "coverages": [
+            {"code": "AUTO-COMP", "limit": 50000, "deductible": 500},
+            {"code": "AUTO-COLL", "limit": 50000, "deductible": 500},
+        ],
+        "endorsements": [],
+    },
     "POL-88341": {
         "policy_id": "pol_88341",
         "status": "active",
@@ -111,7 +123,7 @@ SCENARIOS: list[Scenario] = [
         key="clean_glass",
         title="Clean glass claim (auto-settle)",
         fnol_text=(
-            "A rock hit my windshield on I-80 near Sacramento yesterday and cracked "
+            "On June 8, 2026 a rock hit my windshield on I-80 near Sacramento and cracked "
             "the glass. No other damage, nobody hurt. My policy number is POL-88341. "
             "Photo of the crack attached."
         ),
@@ -131,7 +143,7 @@ SCENARIOS: list[Scenario] = [
         key="lapsed_policy",
         title="Lapsed policy (refusal → human review)",
         fnol_text=(
-            "A rock cracked my windshield on the highway two days ago. Nobody was hurt. "
+            "On June 8, 2026 a rock cracked my windshield on I-80 near Sacramento. Nobody was hurt. "
             "Policy POL-77120. Please process my glass claim."
         ),
         policy_number="POL-77120",
@@ -167,9 +179,9 @@ SCENARIOS: list[Scenario] = [
         key="fraud_suspect",
         title="Fraud suspect (route to SIU)",
         fnol_text=(
-            "My car was broken into overnight while it was parked in my driveway, and "
-            "my laptop bag and some tools were stolen out of the trunk again. Policy "
-            "POL-55200. Please open a theft claim."
+            "My parked car was broken into overnight in the driveway and my laptop bag and tools "
+            "were stolen from the trunk. This happened on June 8, 2026 in Oakland, California. "
+            "My policy is POL-55200."
         ),
         policy_number="POL-55200",
         claimant_id="CLMT-004",
@@ -182,6 +194,23 @@ SCENARIOS: list[Scenario] = [
             "severity": 2,
             "reason": "near-duplicate narrative + recent coverage increase + 3 prior claims",
         },
+    ),
+    Scenario(
+        key="high_severity", title="Injured passenger (senior adjuster)",
+        fnol_text="On June 8, 2026 a stone cracked my windshield on I-80 near Sacramento. "
+                  "My passenger suffered a deep cut from the broken glass and was taken to hospital. "
+                  "My policy is POL-88341.",
+        policy_number="POL-88341", claimant_id="CLMT-001", loss_date="2026-06-08",
+        ground_truth={"expected_route": "W5", "expected_terminal_state": "ESCALATED",
+                      "peril": "glass", "severity": 4, "injury_flag": True},
+    ),
+    Scenario(
+        key="standard_collision", title="Collision estimate (human payout review)",
+        fnol_text="On June 8, 2026 in Oakland, California I reversed into a concrete post. "
+                  "The collision damaged my rear bumper. Nobody was hurt. My policy is POL-88341.",
+        policy_number="POL-88341", claimant_id="CLMT-001", loss_date="2026-06-08",
+        ground_truth={"expected_route": "W2", "expected_terminal_state": "REVIEW_PENDING",
+                      "peril": "collision", "severity": 2},
     ),
 ]
 

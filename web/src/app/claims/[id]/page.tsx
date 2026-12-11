@@ -3,12 +3,16 @@
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, ChevronRight, Wrench, GitBranch, Brain, CircleDot, Sparkles, Loader2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Wrench, GitBranch, Brain, CircleDot, Sparkles, Loader2, SearchCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agent } from "@/lib/agent";
-import { useClaimDetail } from "@/lib/hooks";
+import { useLiveClaim } from "@/lib/hooks";
+import { CauseEvidence, ClaimActions } from "@/components/claim-actions";
+import { causeDialogue, causeForClaim, causeReferralReason } from "@/lib/cause-verification";
+import { ModelRequest } from "@/components/flow/model-request";
+import { escalationReason } from "@/components/flow/evidence-data";
 import type { AgentDecision, ClaimDetail, ClaimEvent, ToolCall } from "@/lib/types";
 import { useT } from "@/i18n/provider";
 import type { TFunc } from "@/i18n/types";
@@ -113,14 +117,18 @@ type Expl = { summary: string; steps: { label: string; detail: string }[]; citat
 export default function ClaimPage() {
   const t = useT();
   const params = useParams<{ id: string }>();
-  const detail = useClaimDetail(params.id);
+  const { detail, disconnected } = useLiveClaim(params.id);
   const [expl, setExpl] = useState<Expl | null>(null);
   const [explBusy, setExplBusy] = useState(false);
+  const [explFailed, setExplFailed] = useState(false);
 
   async function explain() {
     setExplBusy(true);
+    setExplFailed(false);
     try {
       setExpl(await agent.explain(params.id));
+    } catch {
+      setExplFailed(true);
     } finally {
       setExplBusy(false);
     }
@@ -129,15 +137,21 @@ export default function ClaimPage() {
   if (!detail) {
     return (
       <main className="mx-auto max-w-5xl px-6 py-10">
-        <Link href="/" className="flex items-center gap-1 text-sm text-primary">
+        <Link href="/queue" className="flex items-center gap-1 text-sm text-primary">
           <ArrowLeft className="h-4 w-4" /> {t("claim.queueLink")}
         </Link>
-        <p className="mt-8 text-muted-foreground">{t("claim.loading", { id: params.id })}</p>
+        <p className="mt-8 text-muted-foreground" role="status">{disconnected ? t("claim.disconnected") : t("claim.loading", { id: params.id })}</p>
       </main>
     );
   }
 
   const { claim } = detail;
+  const reason = escalationReason(detail);
+  const evidenceReferral = reason === "AGENT_EVIDENCE_UNVERIFIED";
+  const intentReferral = claim.state === "ESCALATED" && (reason === "INTENT_COVERAGE_REVIEW" || claim.rule_id === "R-INTENT");
+  const causeReferral = claim.state === "ESCALATED" && claim.workflow === "W5" &&
+    !evidenceReferral && (claim.rule_id === "R-CAUSE" || reason === "CAUSE_VERIFICATION");
+  const cause = causeReferral || intentReferral ? causeForClaim(detail) : null;
   const items = buildItems(t, detail.events, detail.tool_calls, detail.decisions);
   const reached = reachedStates(detail.events, claim.state);
   const calledTools = new Set(detail.tool_calls.map((tc) => tc.tool));
@@ -145,14 +159,14 @@ export default function ClaimPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
-      <Link href="/" className="flex items-center gap-1 text-sm text-primary">
+      <Link href="/queue" className="flex items-center gap-1 text-sm text-primary">
         <ArrowLeft className="h-4 w-4" /> {t("claim.queueLink")}
       </Link>
 
       <header className="my-4 flex flex-wrap items-center gap-3">
         <h1 className="font-mono text-2xl font-bold">{claim.id}</h1>
         <Badge tone={claim.state}>{claim.state}</Badge>
-        {claim.workflow && <Badge>{claim.workflow}</Badge>}
+        {claim.workflow && !evidenceReferral && <Badge>{claim.workflow}</Badge>}
         <span className="text-sm text-muted-foreground">
           {t("claim.metaLine", {
             line: claim.line ?? "—",
@@ -161,19 +175,29 @@ export default function ClaimPage() {
             fraud: claim.fraud_score ?? "—",
           })}
         </span>
-        {claim.state === "INFO_PENDING" && (
-          <Button size="sm" variant="outline"
-            onClick={() => agent.submitDocuments(claim.id, {
-              policy_number: "POL-90013", loss_date: "2026-06-05", loss_location: "Main St" })}>
-            {t("claim.simulateUpload")}
-          </Button>
-        )}
+        <Link href={`/claims/${encodeURIComponent(claim.id)}/trace`}
+          className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 px-3 py-1.5 text-sm text-primary hover:bg-primary/10">
+          <GitBranch size={15} />{t("evidence.openTrace")}
+        </Link>
         <Button size="sm" onClick={explain} disabled={explBusy}>
           {explBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
           {t("claim.explainWhy")}
         </Button>
       </header>
 
+      {disconnected && <p role="status" className="text-sm text-amber-300">{t("claim.disconnected")}</p>}
+      {explFailed && <p role="alert" className="mb-4 text-sm text-amber-300">{t("claim.explainFailed")}</p>}
+      {evidenceReferral && <section className="my-4 space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/[0.05] p-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-200"><SearchCheck size={16} />{t("evidence.unverifiedReferral")}</h2>
+        <p className="text-sm text-slate-200">{t("evidence.unverifiedReason")}</p>
+        <code className="text-xs text-muted-foreground">{reason}</code>
+      </section>}
+      {(causeReferral || intentReferral) && <section className="my-4 space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/[0.05] p-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-200"><SearchCheck size={16} />{t(intentReferral ? "claim.intentExclusionTitle" : "claim.verificationReferral")}</h2>
+        <p className="text-sm text-slate-200">{intentReferral ? t("claim.intentExclusionReason") : causeReferralReason(t, cause, causeDialogue(detail.events).filter((turn) => turn.answer).length)}</p>
+        {cause && <CauseEvidence cause={cause} detail={detail} />}
+      </section>}
+      <ClaimActions detail={detail} />
       {expl && (
         <Card className="mb-6 border-primary/40">
           <CardHeader>
@@ -228,7 +252,7 @@ export default function ClaimPage() {
             </CardContent>
           </Card>
 
-          <DecisionLog decisions={detail.decisions} />
+          <DecisionLog decisions={detail.decisions} events={detail.events} />
           <Card>
             <CardHeader><CardTitle>{t("claim.choseNotTo")}</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
@@ -274,7 +298,7 @@ export default function ClaimPage() {
   );
 }
 
-function DecisionLog({ decisions }: { decisions: ClaimDetail["decisions"] }) {
+function DecisionLog({ decisions, events }: { decisions: ClaimDetail["decisions"]; events: ClaimEvent[] }) {
   const t = useT();
   return (
     <Card>
@@ -312,6 +336,10 @@ function DecisionLog({ decisions }: { decisions: ClaimDetail["decisions"] }) {
                 ))}
               </div>
             )}
+            {d.model && <details className="mt-2">
+              <summary className="w-fit cursor-pointer text-xs font-medium text-primary">{t("evidence.readRequest")}</summary>
+              <ModelRequest decision={d} events={events} />
+            </details>}
           </div>
         ))}
       </CardContent>

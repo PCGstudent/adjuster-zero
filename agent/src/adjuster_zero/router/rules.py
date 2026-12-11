@@ -39,6 +39,7 @@ class RouterInput(BaseModel):
     """Typed routing inputs — produced by the planner (LLM) + read-only tools,
     never by the router itself."""
 
+    policy_known: bool = True
     completeness: float = 0.0
     min_field_confidence: float = 1.0
     policy_active: bool = True
@@ -49,12 +50,16 @@ class RouterInput(BaseModel):
     fraud_score: float = 0.0
     severity: int = 3
     amount_est: float = 0.0
+    net_payable: float | None = None
     classification_confidence: float = 0.0
     injury_flag: bool = False
     attorney_flag: bool = False
     # hard fraud signals (R-00)
     watchlist_hit: bool = False
     duplicate_hard_match: bool = False
+    cause_verification_hold: bool = False
+    can_clarify_cause: bool = False
+    insured_intent_review: bool = False
 
 
 class RoutingDecision(BaseModel):
@@ -82,15 +87,21 @@ def route(inp: RouterInput, cfg: RoutingConfig) -> RoutingDecision:
 
     # R-01 — incomplete or low-confidence extraction → Information Request (W4)
     if inp.completeness < cfg.completeness_min or inp.min_field_confidence < cfg.field_conf_min:
-        return d(
-            Workflow.W4, "R-01",
-            f"completeness {inp.completeness:.2f} < {cfg.completeness_min} or field conf "
-            f"{inp.min_field_confidence:.2f} < {cfg.field_conf_min} -> info request",
-        )
+        reasons = []
+        if inp.completeness < cfg.completeness_min:
+            reasons.append(f"completeness {inp.completeness:.2f} < {cfg.completeness_min}")
+        if inp.min_field_confidence < cfg.field_conf_min:
+            reasons.append(f"required field confidence {inp.min_field_confidence:.2f} < {cfg.field_conf_min}")
+        return d(Workflow.W4, "R-01", ", ".join(reasons) + " -> info request")
+
+    if inp.insured_intent_review:
+        return d(Workflow.W5, "R-INTENT", "An adjuster must review the insured's statement and the policy's intentional-act exclusion.")
 
     # R-02 — policy inactive at loss OR clear exclusion → fast-deny review (W2)
+    if not inp.policy_known:
+        return d(Workflow.W5, "R-POLICY", "Policy number not found in the policy register -> senior verification")
     if not inp.policy_active or (
-        inp.clear_exclusion and inp.exclusion_confidence >= cfg.exclusion_conf_min
+        not inp.cause_verification_hold and inp.clear_exclusion and inp.exclusion_confidence >= cfg.exclusion_conf_min
     ):
         why = "policy inactive at loss date" if not inp.policy_active else "clear exclusion"
         return d(Workflow.W2, "R-02", f"{why} -> fast-deny, human review")
@@ -100,11 +111,13 @@ def route(inp: RouterInput, cfg: RoutingConfig) -> RoutingDecision:
         inp.fraud_score < cfg.fraud_low
         and inp.severity <= cfg.severity_stp_max
         and inp.amount_est <= cfg.auto_pay_ceiling
+        and inp.net_payable != 0
         and inp.coverage_covered is True
         and inp.coverage_confidence >= cfg.coverage_conf_min
         and inp.classification_confidence >= cfg.stp_confidence_min
         and not inp.injury_flag
         and not inp.attorney_flag
+        and not inp.cause_verification_hold
     ):
         return d(
             Workflow.W1, "R-03",
@@ -123,7 +136,7 @@ def route(inp: RouterInput, cfg: RoutingConfig) -> RoutingDecision:
         or inp.injury_flag
         or inp.amount_est > cfg.high_amount_min
         or inp.attorney_flag
-        or (inp.coverage_covered is not None and inp.coverage_confidence < cfg.coverage_conf_low)
+        or (not inp.cause_verification_hold and inp.coverage_covered is not None and inp.coverage_confidence < cfg.coverage_conf_low)
     ):
         reasons = []
         if inp.severity >= cfg.high_severity_min:
@@ -138,6 +151,11 @@ def route(inp: RouterInput, cfg: RoutingConfig) -> RoutingDecision:
             reasons.append(f"coverage conf {inp.coverage_confidence:.2f}<{cfg.coverage_conf_low}")
         return d(Workflow.W5, "R-05", "high-severity escalation: " + ", ".join(reasons))
 
+    if inp.cause_verification_hold:
+        if inp.can_clarify_cause:
+            return d(Workflow.W4, "R-CAUSE-ASK", "The cause of the loss requires a factual clarification from the claimant.")
+        return d(Workflow.W5, "R-CAUSE", "An adjuster must verify the cause of the loss before any payment proposal.")
+
     # R-06 — ambiguous fraud band → LLM tiebreak (Phase 3); conservative W2 default
     if cfg.fraud_low <= inp.fraud_score <= cfg.fraud_high:
         return d(
@@ -148,4 +166,6 @@ def route(inp: RouterInput, cfg: RoutingConfig) -> RoutingDecision:
         )
 
     # R-99 — default → Standard Adjudication (W2)
+    if inp.coverage_covered is True and inp.net_payable == 0:
+        return d(Workflow.W2, "R-NO-PAY", "Covered loss has no payable balance under the policy terms -> human review")
     return d(Workflow.W2, "R-99", "no specific rule matched -> standard adjudication")

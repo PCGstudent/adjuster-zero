@@ -62,7 +62,8 @@ def _make_guideline_search(index: GuidelineIndex | None):  # type: ignore[no-unt
     async def handler(args: GuidelineSearchArgs) -> GuidelineSearchResult:
         if index is None:
             return GuidelineSearchResult(chunks=[], low_relevance=True)
-        chunks = await index.search(args.query, args.k)
+        chunks = (await index.search(args.query, args.k) if args.document_ids is None else
+                  await index.search(args.query, args.k, document_ids=args.document_ids))
         out = [GuidelineChunkOut(**c.model_dump()) for c in chunks]
         low = not out or all(c.score < _RELEVANCE_FLOOR for c in out)
         return GuidelineSearchResult(chunks=out, low_relevance=low)
@@ -77,7 +78,10 @@ def _make_duplicate_check(rag: RagContext | None):  # type: ignore[no-untyped-de
         if rag and rag.embedder and args.narrative:
             priors = rag.narratives.get(args.claimant_id, [])
             if priors:
-                vecs = await rag.embedder.embed([args.narrative] + [p[1] for p in priors])
+                try:
+                    vecs = await rag.embedder.embed([args.narrative] + [p[1] for p in priors])
+                except Exception:
+                    return DuplicateCheckResult(exact_matches=exact, degraded=True)
                 q = vecs[0]
                 for (cid, _), pv in zip(priors, vecs[1:], strict=False):
                     sim = cosine(q, pv)

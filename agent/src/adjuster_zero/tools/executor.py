@@ -25,7 +25,7 @@ from .workflows import tool_allowed
 
 # A recorder persists a tool-call row (a first-class tool_calls entity). The
 # dashboard timeline merges tool_calls with claim_events; both stream via Realtime.
-ToolRecorder = Callable[[dict[str, Any]], Awaitable[None]]
+ToolRecorder = Callable[[dict[str, Any]], Awaitable[int | None]]
 
 
 class ToolNotAllowed(EscalateToHuman):
@@ -129,7 +129,7 @@ class ToolExecutor:
             prior = await self.idempotency.get(cache_key)
             if prior is not None:
                 result = ToolResult.success(prior, cached=True)
-                await self._record(tool, args, result, claim_id, exec_id, seq, trace_id)
+                result.record_id = await self._record(tool, args, result, claim_id, exec_id, seq, trace_id)
                 return result
 
         # 4) Invoke, timing the call.
@@ -160,7 +160,7 @@ class ToolExecutor:
         # 6) Persist + (for idempotent successes) remember the result.
         if tool.idempotent and result.ok and result.data is not None:
             await self.idempotency.put(cache_key, result.data)
-        await self._record(tool, args, result, claim_id, exec_id, seq, trace_id, latency_ms)
+        result.record_id = await self._record(tool, args, result, claim_id, exec_id, seq, trace_id, latency_ms)
         return result
 
     async def _record(
@@ -173,13 +173,13 @@ class ToolExecutor:
         seq: int,
         trace_id: str | None,
         latency_ms: int = 0,
-    ) -> None:
+    ) -> int | None:
         # Tool activity is persisted to tool_calls (a first-class entity), which
         # the dashboard timeline merges with claim_events; tool_calls is in the
         # Realtime publication so this still streams live (no separate event).
         if self.recorder is None:
-            return
-        await self.recorder(
+            return None
+        return await self.recorder(
             {
                 "claim_id": claim_id,
                 "exec_id": exec_id,

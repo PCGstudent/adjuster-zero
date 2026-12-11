@@ -11,6 +11,8 @@ __pycache__/
 # Node / Next.js
 node_modules/
 web/.next/
+web/.next-demo/
+web/.next-demo-*/
 web/out/
 web/.vercel/
 *.tsbuildinfo
@@ -33,4 +35,5 @@ dist/
 build/
 *.log
 evals/reports/*.json
+evals/reports/team-assurance/
 !evals/reports/.gitkeep

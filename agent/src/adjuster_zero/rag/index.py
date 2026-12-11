@@ -53,7 +53,7 @@ def _rank_fuse(
 
 
 class GuidelineIndex(Protocol):
-    async def search(self, query: str, k: int = 5) -> list[RetrievedChunk]: ...
+    async def search(self, query: str, k: int = 5, *, document_ids: list[str] | None = None) -> list[RetrievedChunk]: ...
     def size(self) -> int: ...
 
 
@@ -74,13 +74,19 @@ class InMemoryGuidelineIndex:
     def size(self) -> int:
         return len(self.chunks)
 
-    async def search(self, query: str, k: int = 5) -> list[RetrievedChunk]:
-        if not self.chunks:
+    async def search(self, query: str, k: int = 5, *, document_ids: list[str] | None = None) -> list[RetrievedChunk]:
+        chunks, vectors = self.chunks, self.vectors
+        if document_ids is not None:
+            allowed = set(document_ids)
+            indices = [i for i, chunk in enumerate(chunks) if chunk.doc in allowed]
+            chunks = [chunks[i] for i in indices]
+            vectors = [vectors[i] for i in indices]
+        if not chunks:
             return []
         qv = (await self.embedder.embed([query]))[0]
-        kw = [_keyword_score(query, c.text) for c in self.chunks]
-        vec = [cosine(qv, v) for v in self.vectors]
-        return _rank_fuse(self.chunks, kw, vec, k)
+        kw = [_keyword_score(query, c.text) for c in chunks]
+        vec = [cosine(qv, v) for v in vectors]
+        return _rank_fuse(chunks, kw, vec, k)
 
 
 class PgGuidelineIndex:
@@ -93,11 +99,11 @@ class PgGuidelineIndex:
     def size(self) -> int:
         return -1  # unknown without a query; informational only
 
-    async def search(self, query: str, k: int = 5) -> list[RetrievedChunk]:
+    async def search(self, query: str, k: int = 5, *, document_ids: list[str] | None = None) -> list[RetrievedChunk]:
         from .. import db
 
         pool = db.get_pool()
-        if pool is None:
+        if pool is None or document_ids == []:
             return []
         qv = (await self.embedder.embed([query]))[0]
         vec_literal = "[" + ",".join(f"{x:.6f}" for x in qv) + "]"
@@ -106,25 +112,28 @@ class PgGuidelineIndex:
             # and readable over a single SQL window expression.
             await cur.execute(
                 """
-                WITH knn AS (
+                WITH corpus AS NOT MATERIALIZED (
+                  SELECT id, doc, section, text, embedding FROM guideline_chunks
+                  WHERE (%s::text[] IS NULL OR doc = ANY(%s::text[]))
+                ), knn AS (
                   SELECT id, doc, section, text,
                          1 - (embedding <=> %s::vector) AS vscore,
                          row_number() OVER (ORDER BY embedding <=> %s::vector) AS vrank
-                  FROM guideline_chunks ORDER BY embedding <=> %s::vector LIMIT 20
+                  FROM corpus ORDER BY embedding <=> %s::vector LIMIT 20
                 ),
                 fts AS (
                   SELECT id, ts_rank(to_tsvector('english', text),
                                      plainto_tsquery('english', %s)) AS kscore,
                          row_number() OVER (ORDER BY ts_rank(to_tsvector('english', text),
                                      plainto_tsquery('english', %s)) DESC) AS krank
-                  FROM guideline_chunks
+                  FROM corpus
                 )
                 SELECT knn.id, knn.doc, knn.section, knn.text,
                        (1.0/(60+knn.vrank) + 1.0/(60+COALESCE(fts.krank, 1000))) AS score
                 FROM knn LEFT JOIN fts ON knn.id = fts.id
                 ORDER BY score DESC LIMIT %s
                 """,
-                (vec_literal, vec_literal, vec_literal, query, query, k),
+                (document_ids, document_ids, vec_literal, vec_literal, vec_literal, query, query, k),
             )
             rows = await cur.fetchall()
         return [

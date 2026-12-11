@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from enum import IntEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RiskTier(IntEnum):
@@ -31,6 +31,7 @@ class ToolResult(BaseModel):
     data: dict[str, Any] | None = None
     error: ToolError | None = None
     cached: bool = False
+    record_id: int | None = Field(default=None, exclude=True)  # row containing this invocation's inputs and result
 
     @classmethod
     def success(cls, data: dict[str, Any], *, cached: bool = False) -> ToolResult:

@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from ..domain.circumstances import IncidentEvidence, IntentStatus
+
 
 class ExtractedField(BaseModel):
     name: str = Field(description="Field name, e.g. policy_number, loss_date, peril.")
     value: str | None = Field(description="Extracted value, or null if absent.")
     confidence: float = Field(ge=0, le=1, description="Per-field confidence 0..1.")
+    source_quote: str | None = Field(default=None, description=(
+        "Exact words in the submitted narrative supporting the value. "
+        "For a normalized date, quote the date expression used by the claimant."
+    ))
 
 
 class FnolExtraction(BaseModel):
@@ -29,7 +35,7 @@ class ClassAlt(BaseModel):
     p: float = Field(ge=0, le=1)
 
 
-class ClaimClassification(BaseModel):
+class ClaimClassification(IncidentEvidence):
     """Output of claim_classifier (T-04)."""
 
     line: str = Field(description="auto | property | injury")
@@ -40,6 +46,13 @@ class ClaimClassification(BaseModel):
     attorney_flag: bool = False
     confidence: float = Field(ge=0, le=1)
     alternatives: list[ClassAlt] = Field(default_factory=list)
+
+
+class LiveClaimClassification(ClaimClassification):
+    reported_event: bool = Field(description="Whether the notice reports a damaging occurrence or damage observed, rather than only asking for money.")
+    intent_status: IntentStatus = Field(description="How the account establishes the insured's role and purpose.")
+    intent_quote: str = Field(description="Verbatim words that establish the actor or purpose. Empty if not stated.")
+    mechanism_quote: str = Field(description="Exact words identifying the physical incident, contact, or observed glass damage. Empty for mere authorship.")
 
 
 class LetterDraft(BaseModel):

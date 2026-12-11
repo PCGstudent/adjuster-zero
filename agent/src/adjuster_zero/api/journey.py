@@ -144,7 +144,7 @@ def _llm_subtitle(d: dict[str, Any]) -> str:
 
 def _extract_step(idx: int, d: dict[str, Any], fnol: str) -> dict[str, Any]:
     out = d.get("output", {})
-    fields = {f["name"]: f.get("value") for f in out.get("fields", [])}
+    fields = out.get("accepted_fields", {f["name"]: f.get("value") for f in out.get("fields", [])})
     det = out.get("deterministic_completeness")
     miss = out.get("deterministic_missing", out.get("missing_required", []))
     body = {
@@ -186,6 +186,21 @@ def _classify_step(idx: int, d: dict[str, Any], fnol: str) -> dict[str, Any]:
 
 def _action_step(idx: int, d: dict[str, Any], fnol: str) -> dict[str, Any]:
     out = d.get("output", {})
+    if out.get("task") == "explain":
+        return _step(idx, "RESOLVE", "llm", "Explain the recorded outcome", _llm_subtitle(d),
+                     "Input", "Persisted claim trace", "On-demand explanation", out,
+                     "The explanation uses the recorded claim facts, routing rule and guideline references.",
+                     {"model": d.get("model")}, prompt=_prompt_of(d))
+    if out.get("task") == "vision":
+        return _step(idx, "EXTRACT", "llm", "Inspect the submitted photograph", _llm_subtitle(d),
+                     "Input", "Claimant photograph", "Visible damage", out,
+                     "The model described the visible damage. The claimant supplied the date, location and policy separately.",
+                     {"model": d.get("model")}, prompt=_prompt_of(d))
+    if out.get("task") == "letter":
+        return _step(idx, "EXECUTE", "llm", "Draft the proposed denial letter", _llm_subtitle(d),
+                     "Evidence", d.get("citations") or [], "Draft for review", out,
+                     "A human must approve this draft before the communications tool can send it.",
+                     {"model": d.get("model")}, prompt=_prompt_of(d))
     if "plausible" in out or "coherence" in out:  # narrative plausibility screen
         implausible = out.get("plausible") is False
         verdict = ("It was judged IMPLAUSIBLE — a fraud signal fires here that pushes the "
@@ -206,7 +221,9 @@ def _action_step(idx: int, d: dict[str, Any], fnol: str) -> dict[str, Any]:
     # grounded coverage determination — describe what the recorded values actually show.
     conf = d.get("confidence")
     cites = d.get("citations") or []
-    if cites and conf != 0.5:
+    if (d.get("guardrails") or {}).get("policy_disagreement"):
+        outcome = "The model and the policy register disagreed. The policy facts were retained and confidence was capped for review."
+    elif cites and conf != 0.5:
         outcome = (f"Here it cited {cites} at confidence {conf} — citation coverage was "
                    "satisfied, so the determination stands on its own.")
     elif conf == 0.5:
@@ -221,9 +238,9 @@ def _action_step(idx: int, d: dict[str, Any], fnol: str) -> dict[str, Any]:
         f"human. {outcome}")
     return _step(idx, "INVESTIGATE", "llm", "Determine coverage (grounded + cited)",
                  _llm_subtitle(d), "Policy facts + retrieved guideline chunks",
-                 {"covered_prescreen": out.get("covered"), "query": "peril + policy status"},
+                 {"covered_prescreen": out.get("prescreen_covered"), "query": "peril + policy status"},
                  "Coverage determination",
-                 {"covered": out.get("covered"), "confidence": conf,
+                 {"covered": out.get("accepted_coverage", out).get("covered"), "confidence": conf,
                   "citations": cites, "exclusions": out.get("exclusions_triggered"),
                   "guardrails": d.get("guardrails")},
                  expl, {"model": d.get("model"), "confidence": conf, "citations": cites},
@@ -286,7 +303,7 @@ def _tool_step(idx: int, t: dict[str, Any]) -> dict[str, Any]:
         "ERROR" if t.get("status") == "error" else None,
     ]))
     return _step(idx, phase, "tool", title, subtitle, f"{name} args", t.get("args", {}),
-                 "Tool result", t.get("result", t.get("error_code")), expl,
+                 "Tool result", t.get("result") if t.get("status") != "error" else t.get("error_code"), expl,
                  {"risk_tier": tier, "status": t.get("status"), "tool": name})
 
 
@@ -305,6 +322,10 @@ _TERMINAL = {
 def _resolve_step(idx: int, claim: dict[str, Any]) -> dict[str, Any]:
     state = claim.get("state", "—")
     expl = _TERMINAL.get(state, f"The claim ended in state {state}.")
+    if state == "CLOSED" and claim.get("workflow") == "W2" and not claim.get("paid"):
+        expl = "An adjuster approved closure without payment because the covered loss had no payable balance."
+    elif state == "CLOSED" and claim.get("workflow") == "W2":
+        expl = "An adjuster authorized the proposed payment. The payment tool recorded settlement and the claim closed."
     return _step(idx, "RESOLVE", "orchestrator", f"Resolve → {state}",
                  claim.get("workflow") or "", "Workflow outcome",
                  {"workflow": claim.get("workflow"), "rule_id": claim.get("rule_id")},
@@ -318,7 +339,11 @@ def _resolve_step(idx: int, claim: dict[str, Any]) -> dict[str, Any]:
 def build_journey(claim: dict[str, Any], events: list[dict[str, Any]],
                   decisions: list[dict[str, Any]], tool_calls: list[dict[str, Any]]) -> dict[str, Any]:
     """Pure projection of the persisted trace into an ordered list of teaching steps."""
-    fnol = _fnol(claim)
+    received = next((e.get("data") or {} for e in events if e["type"] == "claim.received"), {})
+    description = next((e.get("data", {}).get("fnol_text") for e in events if e["type"] == "claim.vision_described"), None)
+    fnol = _fnol(claim) or description or received.get("fnol_text", "")
+    last_route: dict[str, Any] = next((e["data"] for e in reversed(events) if e["type"] == "claim.routed"), {})
+    claim = {**claim, "rule_id": last_route.get("rule_id") or claim.get("rule_id")}
     # True chronological replay: merge decisions + tool calls by their ISO timestamp
     # (each record is timestamped at write, so ts IS the causal order). Tie-break by the
     # executor's monotonic `seq` so concurrent tool calls keep their true order; the sort

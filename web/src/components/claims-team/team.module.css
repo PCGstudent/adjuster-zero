@@ -1,0 +1,48 @@
+.timeline { display:grid; gap:0; min-width:0; margin:0; padding:0; list-style:none; }
+.turn { --role:#8fe2c9; --role-bg:#1d3833; --role-line:#3c5d53; position:relative; display:grid;
+  grid-template-columns:31px minmax(0,1fr); align-items:start; gap:9px; padding:0 0 17px; }
+.turn[data-role="investigation"] { --role:#9acdf1; --role-bg:#213543; --role-line:#435a6d; }
+.turn[data-role="manager"] { --role:#e8c985; --role-bg:#382f21; --role-line:#5e5038; }
+.turn:not(:last-child)::after { content:""; position:absolute; left:15px; top:33px; bottom:2px; width:1px; background:#31434d; }
+.turn:last-child { padding-bottom:0; }
+.roleMark { width:31px; height:32px; border-radius:8px; background:var(--role-bg); border:1px solid var(--role-line);
+  color:var(--role); display:grid; place-items:center; }
+.turnBody { min-width:0; padding-top:3px; display:grid; gap:7px; }
+.turnBody>header,.refBody h5 { display:flex; align-items:center; gap:8px; }
+.turnBody>header h4 { font-size:.89rem; font-weight:630; line-height:1.4; color:#e7f2f3; }
+.turnBody>header time,.refBody h5 time { margin-left:auto; font:.67rem ui-monospace,monospace; color:#91a9b3; }
+.toolChoice,.finding { display:grid; gap:4px; min-width:0; }
+.toolChoice>div:first-child,.handoff { display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:#acc1c7; font-size:.71rem; line-height:1.4; }
+.toolChoice strong { color:#c3d6dc; font-weight:560; }
+.toolChoice p,.soft { font-size:.78rem; line-height:1.5; color:#adbec7; overflow-wrap:anywhere; }
+.finding p { font-size:.82rem; line-height:1.55; color:#d4e2e4; overflow-wrap:anywhere; }
+.finding blockquote { margin-top:3px; padding-left:8px; border-left:2px solid #688b86; color:#c4dcd7; font-size:.81rem; line-height:1.55; overflow-wrap:anywhere; }
+.finding .question { display:flex; align-items:baseline; gap:6px; border-color:#c6a567; color:#f0d7a4; }
+.quote small { display:block; font-size:.67rem; color:#9ab8b2; }
+.toolChoice svg,.handoff svg,.question svg,.refLinks button svg { flex-shrink:0; }
+.decision { justify-self:start; border:1px solid #476657; border-radius:5px; padding:1px 5px; color:#a8dec0; font-size:.69rem; }
+.decision[data-action="clarify"],.decision[data-action="refer"] { color:#e7c78a; border-color:#695938; }
+.handoff { color:var(--role); }
+.handoff strong { font-weight:550; }
+.references { min-width:0; margin-top:3px; }
+.refLinks { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.refLinks button { display:inline-flex; align-items:center; gap:5px; max-width:100%; min-height:27px; padding:2px 6px;
+  border-radius:5px; border:1px solid #38505d; color:#b9d1da; background:#192b35; font:inherit; font-size:.7rem; line-height:1.3; }
+.refLinks button code,.refBody small { overflow-wrap:anywhere; }
+.refLinks .callChip { border-color:#464762; background:#252637; color:#c7c5e7; }
+.refLinks button:hover,.refLinks button[aria-expanded="true"] { border-color:#7c9f96; color:#ebfaf4; }
+.refLinks button:focus-visible,.closeRef:focus-visible,.payload pre:focus-visible { outline:2px solid #86e6c6; outline-offset:2px; }
+.refBody { position:relative; min-width:0; margin:6px 0; padding:10px; border:1px solid #3b525a; border-radius:7px; background:#101b24; }
+.closeRef { position:absolute; right:4px; top:4px; padding:4px; color:#91a9b3; }
+.refBody h5 { margin:0 22px 4px 0; color:#d9e8e9; font-size:.78rem; line-height:1.45; }
+.refBody p,.refBody blockquote,.payload>strong,.refBody small { font-size:.73rem; line-height:1.5; color:#acc1c7; }
+.source + .source { margin-top:8px; padding-top:8px; border-top:1px solid #354953; }
+.source blockquote { margin:5px 0; color:#d6e4e6; background:#0d1922; border-left:2px solid #527b6f; padding:6px 9px; overflow-wrap:anywhere; }
+.payload { min-width:0; margin:6px 0; }
+.payload pre { max-height:220px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:8px;
+  background:#0b141c; border-radius:4px; font:.7rem/1.5 ui-monospace,monospace; color:#d7e3e5; }
+@media(max-width:620px) {
+  .turn { grid-template-columns:26px minmax(0,1fr); gap:7px; }
+  .roleMark { width:26px; height:27px; }
+  .turn:not(:last-child)::after { left:12px; top:29px; }
+}

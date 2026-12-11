@@ -7,6 +7,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..domain.events import EventType
+from ..domain.states import ClaimState
+from ..graph.lifecycle import InvalidResume
+from ..llm.errors import EscalateToHuman
 from ..seed.data import SCENARIOS
 from . import analytics, contact, service
 
@@ -31,7 +35,8 @@ async def health() -> dict[str, Any]:
 @router.get("/scenarios")
 async def list_scenarios() -> list[dict[str, Any]]:
     return [
-        {"key": s.key, "title": s.title, "expected_route": s.ground_truth.get("expected_route")}
+        {"key": s.key, "title": s.title, "expected_route": s.ground_truth.get("expected_route"),
+         "fnol_text": s.fnol_text, "claimant_id": s.claimant_id}
         for s in SCENARIOS
     ]
 
@@ -51,16 +56,22 @@ class InjectCustomRequest(BaseModel):
     claimant_id: str | None = None
     loss_date: str = ""
     loss_location: str = ""
+    team_mode: bool = False
 
 
 @router.post("/claims/inject_custom")
 async def inject_custom(req: InjectCustomRequest) -> dict[str, str]:
-    """Inject a claim from an edited FNOL (the live-flow page). The LLM decides
-    the route from the text — see it animate on the diagram."""
+    """Run an edited notice. Only catalog runs have a reference outcome."""
     if not req.fnol_text.strip():
         raise HTTPException(status_code=400, detail="fnol_text is required")
-    claim_id = await service.inject_custom(
-        req.fnol_text, req.policy_number, req.claimant_id, req.loss_date, req.loss_location)
+    try:
+        claim_id = await service.inject_custom(
+            req.fnol_text, req.policy_number, req.claimant_id, req.loss_date, req.loss_location,
+            team_mode=req.team_mode)
+    except service.TeamUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"claim_id": claim_id}
 
 
@@ -81,12 +92,22 @@ async def claim_detail(claim_id: str) -> dict[str, Any]:
     claim = await store.get_claim(claim_id)
     if claim is None:
         raise HTTPException(status_code=404, detail="claim not found")
-    return {
+    events = await store.get_events(claim_id)
+    decisions = await store.get_decisions(claim_id)
+    detail: dict[str, Any] = {
         "claim": claim,
-        "events": await store.get_events(claim_id),
-        "decisions": await store.get_decisions(claim_id),
+        "events": events,
+        "decisions": decisions,
         "tool_calls": await store.get_tool_calls(claim_id),
     }
+    if claim["state"] == ClaimState.REVIEW_PENDING.value:
+        request: dict[str, Any] = next(
+            (e["data"] for e in reversed(events) if e["type"] == EventType.APPROVAL_REQUESTED), {})
+        approval_id = request.get("approval_id")
+        approval = await store.get_approval(approval_id) if isinstance(approval_id, str) else None
+        detail.update(service.approval_controls(
+            approval if approval and approval["claim_id"] == claim_id else None, events, decisions))
+    return detail
 
 
 # ── Approval inbox (HITL) ─────────────────────────────────────────────────────
@@ -110,6 +131,10 @@ async def resolve_approval(approval_id: str, req: ResolveRequest) -> dict[str, s
         claim_id = await service.resolve_approval(approval_id, req.model_dump())
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="approval not found") from exc
+    except InvalidResume as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"claim_id": claim_id, "status": "resuming"}
 
 
@@ -120,7 +145,16 @@ class DocumentsRequest(BaseModel):
 @router.post("/claims/{claim_id}/documents")
 async def submit_documents(claim_id: str, req: DocumentsRequest) -> dict[str, str]:
     """Simulated claimant document upload that resumes the W4 info-request loop."""
-    await service.submit_documents(claim_id, req.fields)
+    try:
+        await service.submit_documents(claim_id, req.fields)
+    except service.TeamUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="claim not found") from exc
+    except InvalidResume as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"claim_id": claim_id, "status": "resuming"}
 
 
@@ -158,7 +192,10 @@ async def list_leads() -> list[dict[str, Any]]:
 # ── WOW features: explain · vision · simulate · storm · stats ─────────────────
 @router.get("/claims/{claim_id}/explain")
 async def explain_claim(claim_id: str) -> dict[str, Any]:
-    result = await service.explain(claim_id)
+    try:
+        result = await service.explain(claim_id)
+    except EscalateToHuman as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="claim not found")
     return result
@@ -182,6 +219,8 @@ class VisionRequest(BaseModel):
     note: str = ""
     loss_date: str = ""
     loss_location: str = ""
+    background: bool = False
+    team_mode: bool = False
 
 
 @router.post("/claims/inject_vision")
@@ -189,15 +228,25 @@ async def inject_vision(req: VisionRequest) -> dict[str, Any]:
     import base64
 
     try:
-        raw = base64.b64decode(req.image_base64.split(",")[-1])  # tolerate data: URLs
+        raw = base64.b64decode(req.image_base64.split(",")[-1], validate=True)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="invalid image_base64") from exc
+    if not raw:
+        raise HTTPException(status_code=400, detail="empty image")
     if len(raw) > 6_000_000:
         raise HTTPException(status_code=400, detail="image too large (max ~6MB)")
     try:
         return await service.inject_vision(
             raw, req.mime, req.policy_number, req.claimant_id, req.note,
-            req.loss_date, req.loss_location)
+            req.loss_date, req.loss_location, background=req.background, team_mode=req.team_mode)
+    except service.TeamUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except EscalateToHuman as exc:
+        claim_id = exc.detail.get("claim_id") if isinstance(exc.detail, dict) else None
+        headers = {"X-Claim-ID": claim_id} if claim_id else None
+        raise HTTPException(status_code=503, detail=exc.message, headers=headers) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

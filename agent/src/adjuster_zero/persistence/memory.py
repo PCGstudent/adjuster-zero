@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+from copy import deepcopy
 from typing import Any
 
 from ..domain.aggregate import ClaimAggregate
 from ..domain.events import ClaimEvent
+from .assurance_log import accept_audit
 from .store import ApprovalRecord, DecisionRecord
 
 
@@ -48,18 +50,24 @@ class InMemoryClaimStore:
 
     async def append_event(self, ev: ClaimEvent) -> None:
         self._seq += 1
-        self.events.append({"seq": self._seq, "ts": _now(), **ev.model_dump(mode="json")})
+        self.events.append({"id": self._seq, "seq": self._seq, "ts": _now(), **ev.model_dump(mode="json")})
 
     async def commit_transition(self, agg: ClaimAggregate, ev: ClaimEvent) -> None:
         # In-process: the two writes can't interleave with a crash mid-pair.
         await self.upsert_claim(agg)
         await self.append_event(ev)
 
-    async def record_decision(self, dec: DecisionRecord) -> None:
-        self.decisions.append({"ts": _now(), **dec.model_dump(mode="json")})
+    async def escalate_claim(self, ev: ClaimEvent) -> None:
+        self.claims[ev.claim_id].update(state="ESCALATED", reason_code=ev.data["reason"], updated_at=_now())
+        await self.append_event(ev)
 
-    async def record_tool_call(self, record: dict[str, Any]) -> None:
-        self.tool_calls.append({"ts": _now(), **record})
+    async def record_decision(self, dec: DecisionRecord) -> None:
+        self.decisions.append({"id": len(self.decisions) + 1, "ts": _now(), **dec.model_dump(mode="json")})
+
+    async def record_tool_call(self, record: dict[str, Any]) -> int:
+        row_id = len(self.tool_calls) + 1
+        self.tool_calls.append({"id": row_id, "ts": _now(), **record})
+        return row_id
 
     async def start_execution(
         self, exec_id: str, claim_id: str, workflow: str | None, engine_ref: str | None
@@ -85,7 +93,7 @@ class InMemoryClaimStore:
         return self.claims.get(claim_id)
 
     async def get_events(self, claim_id: str) -> list[dict[str, Any]]:
-        return [e for e in self.events if e["claim_id"] == claim_id]
+        return [e for e in self.events if e["claim_id"] == claim_id and not e["type"].startswith("evaluation.")]
 
     async def get_decisions(self, claim_id: str) -> list[dict[str, Any]]:
         return [d for d in self.decisions if d["claim_id"] == claim_id]
@@ -93,8 +101,26 @@ class InMemoryClaimStore:
     async def get_tool_calls(self, claim_id: str) -> list[dict[str, Any]]:
         return [t for t in self.tool_calls if t.get("claim_id") == claim_id]
 
+    async def get_evaluation_detail(self, claim_id: str) -> dict[str, Any] | None:
+        if claim_id not in self.claims:
+            return None
+        return deepcopy({"claim": self.claims[claim_id], "events": [e for e in self.events if e["claim_id"] == claim_id],
+                         "decisions": await self.get_decisions(claim_id), "tool_calls": await self.get_tool_calls(claim_id),
+                         "approvals": [a for a in self.approvals.values() if a.get("claim_id") == claim_id]})
+
+    async def record_assurance(self, claim_id: str, kind: str, payload: dict[str, Any], *, retry: bool = False) -> bool:
+        rows = [e for e in self.events if e["claim_id"] == claim_id and e["type"].startswith("evaluation.")]
+        if not accept_audit(kind, payload, rows, retry):
+            return False
+        self._seq += 1
+        self.events.append({"id": self._seq, "seq": self._seq, "ts": _now(), "claim_id": claim_id, "v": 1,
+                            "type": kind, "actor": {"kind": "human" if kind == "evaluation.reviewed" else "system", "component": "assurance"},
+                            "trace_id": None, "data": deepcopy(payload)})
+        return True
+
     async def get_recent_events(self, limit: int = 50) -> list[dict[str, Any]]:
-        return list(reversed(self.events[-limit:]))
+        rows = [e for e in self.events if not e["type"].startswith("evaluation.")]
+        return list(reversed(rows[-limit:]))
 
     async def list_all_approvals(self) -> list[dict[str, Any]]:
         return list(self.approvals.values())
@@ -112,6 +138,8 @@ class InMemoryClaimStore:
         return list(reversed(self.leads))
 
     async def create_approval(self, appr: ApprovalRecord) -> None:
+        if appr.id in self.approvals:
+            return
         self.approvals[appr.id] = {
             **appr.model_dump(),
             "status": "pending",
@@ -126,18 +154,27 @@ class InMemoryClaimStore:
     async def get_approval(self, approval_id: str) -> dict[str, Any] | None:
         return self.approvals.get(approval_id)
 
+    async def get_payment_evidence(self, claim_ids: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        ids = set(claim_ids)
+        events = [e for e in self.events if e["claim_id"] in ids and (
+            e["type"] in {"claim.received", "claim.document_received", "claim.investigated"}
+            or (e["type"] == "llm.failed" and e["data"].get("task") == "narrative"))]
+        decisions = [d for d in self.decisions if d["claim_id"] in ids and d["output"].get("task") == "narrative"]
+        return events, decisions
+
     async def list_pending_approvals(self) -> list[dict[str, Any]]:
         return [a for a in self.approvals.values() if a["status"] == "pending"]
 
     async def resolve_approval(
         self, approval_id: str, *, resolution: str, delta: dict[str, Any] | None,
         reason_code: str | None, resolved_by: str | None,
-    ) -> None:
+    ) -> bool:
         a = self.approvals.get(approval_id)
-        if a is None:
-            return
+        if a is None or a["status"] != "pending":
+            return False
         status = {"approve": "approved", "modify": "modified", "reject": "rejected"}[resolution]
         a.update({
             "status": status, "resolution": resolution, "delta": delta,
             "reason_code": reason_code, "resolved_by": resolved_by, "resolved_at": _now(),
         })
+        return True

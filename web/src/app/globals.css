@@ -9,15 +9,15 @@
   --card-foreground: 210 40% 96%;
   --muted: 217 33% 17%;
   --muted-foreground: 215 20% 65%;
-  --primary: 199 89% 56%;
+  --primary: 165 61% 66%;
   --primary-foreground: 222 47% 7%;
-  --accent: 199 89% 56%;
+  --accent: 165 61% 66%;
   --accent-foreground: 222 47% 7%;
   --destructive: 0 72% 51%;
   --destructive-foreground: 210 40% 98%;
   --border: 217 33% 20%;
   --input: 217 33% 20%;
-  --ring: 199 89% 56%;
+  --ring: 165 61% 66%;
   --radius: 0.6rem;
 }
 
@@ -29,6 +29,17 @@ body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
   font-feature-settings: "rlig" 1, "calt" 1;
+  color-scheme: dark;
+  text-rendering: optimizeLegibility;
+}
+
+:where(a, button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+::selection { background: #22564e; color: #f1fffa; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 
 /* live flow diagram */

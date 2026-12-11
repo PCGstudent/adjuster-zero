@@ -20,8 +20,8 @@ class PolicyLookupArgs(BaseModel):
 
 class PolicyCoverage(BaseModel):
     code: str
-    limit: float
-    deductible: float
+    limit: float = Field(ge=0, allow_inf_nan=False)
+    deductible: float = Field(ge=0, allow_inf_nan=False)
 
 
 class PolicyLookupResult(BaseModel):
@@ -258,13 +258,20 @@ class WeatherVerifyArgs(BaseModel):
 class WeatherEvent(BaseModel):
     type: str
     magnitude: str
-    distance_km: float
+    distance_km: float | None = None
+    record_id: str | None = None
+    date: str | None = None
+    location: str | None = None
+    lat: float | None = None
+    lng: float | None = None
 
 
 class WeatherVerifyResult(BaseModel):
     verified: bool
     event: WeatherEvent | None = None
     source: str = "mock-noaa"
+    status: Literal["corroborated", "no_matching_record", "insufficient_input"] | None = None
+    note: str | None = None
     degraded: bool = False
 
 
@@ -273,6 +280,7 @@ class GuidelineSearchArgs(BaseModel):
     query: str
     line: str | None = None
     k: int = 5
+    document_ids: list[str] | None = Field(default=None, description="Restrict retrieval to these exact guideline document IDs.")
 
 
 class GuidelineChunkOut(BaseModel):

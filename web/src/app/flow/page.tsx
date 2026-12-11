@@ -1,219 +1,252 @@
 "use client";
 
-import { useState } from "react";
+import {
+  Activity, Ambulance, CarFront, Check, ChevronDown, CloudHail, Fingerprint, FlaskConical, ListPlus, MapPinOff, ScanEye, ShieldAlert,
+} from "lucide-react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, Play, Camera } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { useSearchParams } from "next/navigation";
+import { RunEvidence } from "@/components/flow/run-evidence";
 import { Nav } from "@/components/nav";
-import { FlowDiagram } from "@/components/flow-diagram";
-import { agent } from "@/lib/agent";
-import { useClaimDetail } from "@/lib/hooks";
 import { useT } from "@/i18n/provider";
+import type { TKey } from "@/i18n/types";
+import { agent, ApiResponseError, ClaimRequestError } from "@/lib/agent";
+import type { EvaluationCase } from "@/lib/evaluation-types";
+import { parseTraceStage } from "@/lib/trace-stage";
+import { useAgentHealth, useLiveClaim } from "@/lib/hooks";
+import { NoticeEditor } from "./notice-editor";
+import { outcomeFrom, RunComparison, type ComparedRun } from "./run-comparison";
+import {
+  additionalCases, inputChanges, isCatalogPreset, newDraft, presetDraft, primaryCases, recordedDraft, selectedPreset, submittedInput,
+  type ClaimDraft, type FlowMode, type ScenarioKey, type StudioRun,
+} from "./studio-input";
+import styles from "./studio.module.css";
 
-// `labelKey` resolves to the human-facing preset label via t(flow.presets.*.label).
-// `fnol` stays real English claim narrative — it is sent verbatim to the agent.
-interface Preset {
-  labelKey: "glass" | "lapsed" | "missing" | "fraud";
-  fnol: string;
-  policy?: string;
-  claimant?: string;
-  date?: string;
-  location?: string;
+const icons = { glass: CarFront, "hail-exposure": CloudHail, lapsed: ShieldAlert, fraud: Fingerprint, missing: MapPinOff, injury: Ambulance };
+const stoppedStates = new Set(["INFO_PENDING", "REVIEW_PENDING", "CLOSED", "ESCALATED", "DENIED", "WITHDRAWN", "FAILED"]);
+
+function readImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reader.onabort = () => reject(new Error("Image read failed"));
+    reader.readAsDataURL(file);
+  });
 }
 
-const PRESETS: Preset[] = [
-  {
-    labelKey: "glass",
-    fnol: "A rock hit my windshield on I-80 near Sacramento yesterday and cracked the glass. No other damage, nobody hurt. My policy number is POL-88341.",
-    policy: "POL-88341", claimant: "CLMT-001",
-    date: "2026-06-08", location: "I-80 near Sacramento, CA",
-  },
-  {
-    labelKey: "lapsed",
-    fnol: "A rock cracked my windshield two days ago. Nobody was hurt. Policy POL-77120. Please process my glass claim.",
-    policy: "POL-77120", claimant: "CLMT-002",
-    date: "2026-06-10", location: "US-50, Placerville, CA",
-  },
-  {
-    labelKey: "missing",
-    fnol: "Hi, I had an accident and my car is damaged. I want to file a claim. Let me know what you need.",
-    claimant: "CLMT-003",
-  },
-  {
-    labelKey: "fraud",
-    fnol: "My car was broken into overnight in the driveway and my laptop bag and tools were stolen from the trunk. Policy POL-55200. Open a theft claim.",
-    policy: "POL-55200", claimant: "CLMT-004",
-    date: "2026-06-11", location: "Driveway, Oakland, CA",
-  },
-];
+function updateLocation(params: Record<string, string | null>, push = false) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(params)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href === window.location.href) return;
+  if (push) window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
+
+function FlowStudio() {
+  const t = useT();
+  const health = useAgentHealth();
+  const search = useSearchParams();
+  const claimId = search.get("claim");
+  const scenario = search.get("scenario");
+  const [catalog, setCatalog] = useState<EvaluationCase[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [editor, setEditor] = useState<{ forClaim: string | null; draft: ClaimDraft } | null>(null);
+  const [submitted, setSubmitted] = useState<StudioRun | null>(null);
+  const [comparison, setPrevious] = useState<(ComparedRun & { nextId: string }) | null>(null);
+  const previous = comparison?.nextId === claimId ? comparison : null;
+  const [submittingSource, setSubmittingSource] = useState<ClaimDraft["source"] | null>(null);
+  const [error, setError] = useState<TKey | null>(null);
+  const posting = useRef(false);
+  const evidenceArea = useRef<HTMLDivElement>(null);
+  const { detail, disconnected, notFound } = useLiveClaim(claimId);
+  const { detail: earlierDetail } = useLiveClaim(previous && !previous.outcome ? previous.run.id : null);
+  const hasPreset = (key: ScenarioKey) => !isCatalogPreset(key) || catalog.some((c) => c.id === key);
+  const receipt = detail?.events.find((event) => event.type === "claim.received")?.data;
+  const referenceId = (receipt?.evaluation_case as { id?: string } | undefined)?.id;
+  const followUp = catalog.find((c) => c.id === referenceId)?.follow_up;
+  const restored = detail ? recordedDraft(detail) : null;
+  const recordedMode: FlowMode = receipt?.team_mode === true || detail?.events.some((event) => event.type === "agent.started")
+    ? "team" : "classic";
+  const run = submitted && submitted.id === claimId ? submitted :
+    restored && claimId ? { id: claimId, input: submittedInput(restored, recordedMode), photoDescription: undefined } : null;
+  const localDraft = editor && editor.forClaim === claimId ? editor.draft : null;
+  const sample = presetDraft(scenario, catalog);
+  const waitingForSample = isCatalogPreset(scenario) && !sample && !localDraft && !restored;
+  const draft = localDraft ?? sample ?? restored ??
+    (waitingForSample || (claimId && !disconnected) ? newDraft("") : newDraft());
+  const preset = selectedPreset(draft, catalog);
+  const requestedMode = search.get("mode");
+  const mode: FlowMode = health === "offline" ? "classic" :
+    requestedMode === "team" || requestedMode === "classic" ? requestedMode : run?.input.mode ?? "team";
+  const currentInput = submittedInput(draft, mode);
+  const submitting = submittingSource !== null;
+  const edited = !!run && (run.input.source !== draft.source || inputChanges(run.input, currentInput).length > 0);
+  const processing = !!claimId && !disconnected && !stoppedStates.has(detail?.claim.state ?? "");
+  const photoRun = run?.input.source === "photo";
+  const assessment = photoRun && detail?.decisions.findLast((d) => d.output?.task === "vision")?.output?.description;
+  const vision = typeof assessment === "string" ? assessment : run?.photoDescription;
+  const visionFailed = photoRun && !vision && !detail?.claim.workflow && ["ESCALATED", "FAILED"].includes(detail?.claim.state ?? "");
+
+  useEffect(() => {
+    let active = true;
+    agent.evaluationCases().then((data) => {
+      if (active) { setCatalog(data.cases); setCatalogError(false); }
+    }).catch(() => { if (active) setCatalogError(true); });
+    return () => { active = false; };
+  }, [catalogAttempt]);
+
+  // An edited report can be run while its predecessor is still being evaluated.
+  useEffect(() => {
+    if (!earlierDetail || !stoppedStates.has(earlierDetail.claim.state)) return;
+    setPrevious((earlier) => earlier?.run.id === earlierDetail.claim.id && !earlier.outcome
+      ? { ...earlier, outcome: outcomeFrom(earlierDetail) } : earlier);
+  }, [earlierDetail]);
+
+  function choose(key: ScenarioKey) {
+    const next = presetDraft(key, catalog);
+    if (!next) return;
+    setEditor({ forClaim: claimId, draft: next });
+    updateLocation({ scenario: key });
+    setError(null);
+  }
+
+  function edit(patch: Partial<ClaimDraft>) {
+    const next = { ...draft, ...patch };
+    setEditor({ forClaim: claimId, draft: next });
+    updateLocation({ scenario: selectedPreset(next, catalog) });
+    setError(null);
+  }
+
+  async function submit() {
+    if (posting.current || health === "connecting" || health === "unavailable") return;
+    posting.current = true;
+    setSubmittingSource(draft.source);
+    setError(null);
+    try {
+      let id: string;
+      let description = "";
+      if (draft.source === "photo") {
+        if (!draft.file) return;
+        const result = await agent.injectVision({
+          image_base64: await readImage(draft.file), mime: draft.file.type, background: true, team_mode: mode === "team",
+          claimant_id: currentInput.claimant || undefined, policy_number: currentInput.policy || undefined,
+          loss_date: currentInput.date || undefined, loss_location: currentInput.location || undefined,
+        }).catch((failure: unknown) => {
+          if (failure instanceof ClaimRequestError) return { claim_id: failure.claimId, description: undefined };
+          throw failure;
+        });
+        id = result.claim_id;
+        description = result.description ?? "";
+      } else {
+        const reference = mode === "team" && catalog.find((c) => c.report === currentInput.report &&
+          c.claimant_id === (currentInput.claimant || "CLMT-DEMO"));
+        const result = reference ? await agent.runEvaluationCase(reference.id) : await agent.injectCustom({
+          fnol_text: currentInput.report, claimant_id: currentInput.claimant || undefined, team_mode: mode === "team",
+        });
+        id = result.claim_id;
+      }
+      const current = new URL(window.location.href);
+      if (current.pathname !== "/flow" || current.searchParams.get("claim") !== claimId) return;
+      if (run) {
+        setPrevious({ nextId: id, run, outcome: detail && stoppedStates.has(detail.claim.state) ? outcomeFrom(detail) : null });
+      }
+      setSubmitted({ id, input: currentInput, photoDescription: description || undefined });
+      setEditor((latest) => ({ forClaim: id, draft: latest && latest.forClaim === claimId ? latest.draft : draft }));
+      updateLocation({ claim: id, stage: null }, true);
+      if (window.matchMedia("(max-width: 899px)").matches) {
+        requestAnimationFrame(() => evidenceArea.current?.scrollIntoView({
+          block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        }));
+      }
+    } catch (failure) {
+      setError(mode === "team" && failure instanceof ApiResponseError && failure.status === 503
+        ? "flow.teamNeedsGemini" : draft.source === "photo" ? "flow.visionFailed" : "flow.failed");
+    } finally {
+      posting.current = false;
+      setSubmittingSource(null);
+    }
+  }
+
+  return (
+    <main className={styles.studio}>
+      <Nav claimId={claimId} />
+      <header className={styles.hero}>
+        <div>
+          <h1>{t("flow.title")}</h1>
+          <p>{t("flow.intro")}</p>
+        </div>
+        <div className={styles.runtime}>
+          <span className={styles.health} data-mode={health} role="status">
+            <Activity size={15} strokeWidth={2} aria-hidden="true" />{t(`flow.health.${health}`)}
+          </span>
+          <span className={styles.synthetic}><FlaskConical size={13} aria-hidden="true" />{t("flow.synthetic")}</span>
+        </div>
+      </header>
+
+      <section className={styles.library} aria-labelledby="sample-claims">
+        <div className={styles.caseControls}>
+          <h2 id="sample-claims">{t("flow.scenarios")}</h2>
+          <Link className={styles.evalLink} href="/evaluations"><FlaskConical size={13} />{t("evaluation.catalogLink")}</Link>
+          <label className={styles.moreCases}>
+            <ListPlus size={14} aria-hidden="true" />
+            <select aria-label={t("flow.moreCases")} value={additionalCases.find((key) => key === preset) ?? ""}
+              onChange={(e) => {
+                const match = additionalCases.find((key) => key === e.target.value);
+                if (match) choose(match);
+              }}>
+              <option value="" disabled>{t("flow.moreCases")}</option>
+              {additionalCases.filter(hasPreset).map((key) => <option value={key} key={key}>{t(`flow.presets.${key}`)}</option>)}
+            </select>
+            <ChevronDown size={12} aria-hidden="true" />
+          </label>
+        </div>
+        <div className={styles.scenarios}>
+          {primaryCases.filter(hasPreset).map((key) => {
+            const Icon = icons[key];
+            return (
+              <button type="button" key={key} className={styles.scenario} aria-pressed={preset === key}
+                data-case={key} onClick={() => choose(key)}>
+                <span className={styles.caseIcon}><Icon size={20} strokeWidth={1.65} aria-hidden="true" /></span>
+                <span>{t(`flow.presets.${key}`)}</span>
+                {preset === key && <Check size={13} className={styles.selectedCheck} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+        {waitingForSample && <div className={styles.sampleStatus} role="status">
+          {t(catalogError ? "evaluation.unavailableCases" : "evaluation.loadingCases")}
+          {catalogError && <button type="button" onClick={() => setCatalogAttempt((n) => n + 1)}>{t("evaluation.retry")}</button>}
+        </div>}
+      </section>
+
+      <div className={styles.workspace}>
+        <NoticeEditor draft={draft} edit={edit} onSubmit={submit} run={run}
+          submitting={submittingSource} processing={processing} edited={edited}
+          mode={mode} onMode={(value) => { updateLocation({ mode: value }); setError(null); }}
+          health={health}
+          error={error ?? (visionFailed && !edited && !submitting ? "flow.photo.stopped" : null)}
+          photoAvailable={health !== "offline"} />
+        <div className={styles.evidence} ref={evidenceArea}>
+          {previous && run && !submitting && <RunComparison previous={previous} run={run} detail={detail} />}
+          {vision && !submitting && <section className={styles.vision}>
+            <header><h2><ScanEye size={16} aria-hidden="true" />{t("flow.photo.interpretation")}</h2><span>{run?.input.photo}</span></header>
+            <p>{vision}</p>
+          </section>}
+          <RunEvidence detail={submitting ? null : detail} claimId={submitting ? null : claimId}
+            submitting={submitting} initialStage={parseTraceStage(search.get("stage")) ?? (photoRun ? "intake" : undefined)}
+            teamPreview={claimId && !submitting ? run?.input.mode === "team" : mode === "team"}
+            followUp={followUp} loadError={disconnected && !submitting ? t(notFound ? "flow.missingRecord" : "flow.interrupted") : null} />
+        </div>
+      </div>
+    </main>
+  );
+}
 
 export default function Flow() {
   const t = useT();
-  const [fnol, setFnol] = useState(PRESETS[0].fnol);
-  const [policy, setPolicy] = useState(PRESETS[0].policy ?? "");
-  const [claimant, setClaimant] = useState(PRESETS[0].claimant ?? "");
-  const [lossDate, setLossDate] = useState(PRESETS[0].date ?? "");
-  const [lossLocation, setLossLocation] = useState(PRESETS[0].location ?? "");
-  const [claimId, setClaimId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [visionBusy, setVisionBusy] = useState(false);
-  const [visionDesc, setVisionDesc] = useState<string | null>(null);
-
-  const detail = useClaimDetail(claimId ?? "");
-
-  async function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setVisionBusy(true);
-    setVisionDesc(null);
-    setClaimId(null);
-    try {
-      const dataUrl: string = await new Promise((res) => {
-        const r = new FileReader();
-        r.onload = () => res(String(r.result));
-        r.readAsDataURL(file);
-      });
-      const r = await agent.injectVision({
-        image_base64: dataUrl, mime: file.type || "image/jpeg",
-        policy_number: policy || undefined, claimant_id: claimant || undefined,
-        loss_date: lossDate || undefined, loss_location: lossLocation || undefined,
-      });
-      setVisionDesc(t("flow.visionSaw", { description: r.description, peril: r.peril }));
-      setClaimId(r.claim_id);
-    } catch {
-      setVisionDesc(t("flow.visionFailed"));
-    } finally {
-      setVisionBusy(false);
-      e.target.value = "";
-    }
-  }
-
-  function applyPreset(p: Preset) {
-    setFnol(p.fnol);
-    setPolicy(p.policy ?? "");
-    setClaimant(p.claimant ?? "");
-    setLossDate(p.date ?? "");
-    setLossLocation(p.location ?? "");
-  }
-
-  async function go() {
-    setBusy(true);
-    setClaimId(null);
-    try {
-      const r = await agent.injectCustom({
-        fnol_text: fnol,
-        policy_number: policy || undefined,
-        claimant_id: claimant || undefined,
-        loss_date: lossDate || undefined,
-        loss_location: lossLocation || undefined,
-      });
-      setClaimId(r.claim_id);
-    } finally {
-      setTimeout(() => setBusy(false), 800);
-    }
-  }
-
-  const claim = claimId ? detail?.claim : null;
-  const events = claimId ? (detail?.events ?? []) : [];
-
-  return (
-    <main className="mx-auto max-w-6xl px-6 py-8">
-      <Nav />
-      <h1 className="text-2xl font-bold">{t("flow.title")}</h1>
-      <p className="mb-5 text-sm text-muted-foreground"
-        dangerouslySetInnerHTML={{ __html: t("flow.intro") }} />
-
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        {/* input */}
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <div className="flex flex-wrap gap-2">
-              {PRESETS.map((p) => (
-                <button key={p.labelKey} onClick={() => applyPreset(p)}
-                  className="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
-                  {t(`flow.presets.${p.labelKey}.label`)}
-                </button>
-              ))}
-            </div>
-            <textarea value={fnol} onChange={(e) => setFnol(e.target.value)} rows={6}
-              className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
-              placeholder={t("flow.fnolPlaceholder")} />
-            <div className="flex gap-2">
-              <input value={policy} onChange={(e) => setPolicy(e.target.value)} placeholder={t("flow.policyPlaceholder")}
-                className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs" />
-              <input value={claimant} onChange={(e) => setClaimant(e.target.value)} placeholder={t("flow.claimantPlaceholder")}
-                className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs" />
-            </div>
-            <div className="flex gap-2">
-              <input value={lossDate} onChange={(e) => setLossDate(e.target.value)} type="date"
-                className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs text-muted-foreground"
-                title={t("flow.lossDateTitle")} />
-              <input value={lossLocation} onChange={(e) => setLossLocation(e.target.value)} placeholder={t("flow.lossLocationPlaceholder")}
-                className="w-1/2 rounded border border-border bg-background px-2 py-1 text-xs"
-                title={t("flow.lossLocationTitle")} />
-            </div>
-            <Button onClick={go} disabled={busy || !fnol.trim()} className="w-full">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} {t("flow.go")}
-            </Button>
-
-            <div className="rounded border border-dashed border-border p-3">
-              <label className="flex cursor-pointer items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-                {visionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
-                <span dangerouslySetInnerHTML={{ __html: t("flow.photoLabel") }} />
-                <input type="file" accept="image/*" className="hidden" onChange={onPhoto} disabled={visionBusy} />
-              </label>
-              <p className="mt-1 text-center text-[11px] text-muted-foreground">
-                {t("flow.photoHint")}
-              </p>
-              {visionDesc && <p className="mt-2 text-xs text-primary">{visionDesc}</p>}
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              {t("flow.tip")}
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* verdict + diagram */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            {claim ? (
-              <>
-                <Link href={`/claims/${claim.id}`} className="font-mono text-sm text-primary hover:underline">{claim.id}</Link>
-                <Badge tone={claim.state}>{claim.state}</Badge>
-                {claim.workflow && <Badge>{claim.workflow}</Badge>}
-                {claim.fraud_score != null && <span className="text-xs text-muted-foreground">{t("flow.fraudLabel", { score: claim.fraud_score })}</span>}
-                {claim.amount_est != null && <span className="text-xs text-muted-foreground">{t("flow.estLabel", { amount: claim.amount_est })}</span>}
-              </>
-            ) : (
-              <span className="text-sm text-muted-foreground">{busy ? t("flow.injecting") : t("flow.editPrompt")}</span>
-            )}
-          </div>
-          <FlowDiagram detail={claimId ? detail : null} />
-        </div>
-      </div>
-
-      {/* live event flow */}
-      {claimId && (
-        <Card className="mt-6">
-          <CardContent className="p-0">
-            <div className="border-b border-border px-4 py-2 text-xs font-semibold uppercase text-muted-foreground">
-              {t("flow.infoFlow", { count: events.length })}
-            </div>
-            <ul className="max-h-64 divide-y divide-border/40 overflow-y-auto font-mono text-xs">
-              {[...events].reverse().map((e) => (
-                <li key={e.id} className="flex items-center gap-3 px-4 py-1.5">
-                  <span className="text-muted-foreground">{new Date(e.ts).toLocaleTimeString()}</span>
-                  <span className="text-primary">{e.type}</span>
-                  <span className="truncate text-muted-foreground">{Object.keys(e.data).length ? JSON.stringify(e.data) : ""}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
-    </main>
-  );
+  return <Suspense fallback={<main className={styles.studio}><Nav /><header className={styles.hero}><h1>{t("flow.title")}</h1></header></main>}><FlowStudio /></Suspense>;
 }
